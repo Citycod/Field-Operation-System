@@ -55,7 +55,7 @@ export async function updateSession(request: NextRequest) {
     return loginRedirect(request, supabaseResponse);
   }
 
-  if (user && (pathname === '/' || isPublicPage(pathname))) {
+  if (user && isPublicPage(pathname)) {
     const url = request.nextUrl.clone();
     const destination = new URL(
       safePostLoginPath(request.nextUrl.searchParams.get('next')),

@@ -1,3 +1,7 @@
+export function isLandingPage(pathname: string): boolean {
+  return pathname === '/';
+}
+
 export function isPublicPage(pathname: string): boolean {
   return pathname === '/login' || pathname.startsWith('/login/');
 }
@@ -11,6 +15,7 @@ export function isPublicFormPage(pathname: string): boolean {
 }
 
 export function isProtectedPage(pathname: string): boolean {
+  if (isLandingPage(pathname)) return false;
   if (pathname.startsWith('/api/') || pathname === '/api') return false;
   if (pathname.startsWith('/dev/') || pathname === '/dev') return false;
   if (pathname.startsWith('/auth/') || pathname === '/auth') return false;

@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { isBusinessSignupPage, isProtectedPage, isPublicPage, safePostLoginPath } from '../route-policy';
+import {
+  isBusinessSignupPage,
+  isLandingPage,
+  isProtectedPage,
+  isPublicPage,
+  safePostLoginPath,
+} from '../route-policy';
 
 describe('authentication route policy', () => {
-  it('keeps only the login page public', () => {
+  it('allows public access to landing page and login while protecting platform routes', () => {
+    expect(isLandingPage('/')).toBe(true);
+    expect(isProtectedPage('/')).toBe(false);
     expect(isPublicPage('/login')).toBe(true);
-    expect(isProtectedPage('/')).toBe(true);
     expect(isProtectedPage('/dashboard')).toBe(true);
     expect(isProtectedPage('/forms')).toBe(true);
     expect(isProtectedPage('/forms/new')).toBe(true);
