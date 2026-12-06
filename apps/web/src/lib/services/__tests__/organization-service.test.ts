@@ -8,6 +8,7 @@ import {
 } from '../organization-service';
 import { OrganizationRepository } from '../../repositories/organization-repository';
 import { MembershipRepository } from '../../repositories/membership-repository';
+import type { AuditLogWriter } from '../../repositories/audit-log-repository';
 import {
   Organization,
   OrganizationMembership,
@@ -16,6 +17,7 @@ import {
   WorkspaceProvisioningResult,
   UpdateOrganizationProfileInput,
   PlatformRole,
+  RecordAuditEventInput,
 } from '@field/types';
 
 class MockOrganizationRepository implements OrganizationRepository {
@@ -372,6 +374,145 @@ describe('OrganizationService', () => {
       const result = await service.reactivateVoluntarySuspension('usr_super', orgId);
       expect(result.success).toBe(true);
       expect(result.status).toBe('active');
+    });
+  });
+
+  describe('Phase 9 Stage 5 — Organization Audit Instrumentation', () => {
+    it('records organization.profile_updated with minimized metadata and no sensitive values', async () => {
+      const recordedEvents: RecordAuditEventInput[] = [];
+      const auditWriter: AuditLogWriter = {
+        async recordEvent(input) {
+          recordedEvents.push(input);
+          return `audit-${recordedEvents.length}`;
+        },
+      };
+
+      const auditedService = new OrganizationService(orgRepo, memRepo, auditWriter);
+      const created = await auditedService.createWorkspace('usr_admin', {
+        name: 'Audited Org',
+        slug: 'audited-org',
+      });
+      const orgId = created.organization.id;
+      memRepo.memberships.push({
+        id: 'mem_admin_audit',
+        organization_id: orgId,
+        user_id: 'usr_admin',
+        role_key: 'business_admin',
+        status: 'active',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+
+      // createWorkspace delegates audit logging atomically to create_business_workspace RPC
+      expect(recordedEvents).toHaveLength(0);
+
+      await auditedService.updateOrganizationProfile('usr_admin', orgId, {
+        business_email: 'confidential-billing@audited-org.com',
+        business_phone: '+1-555-0199',
+        timezone: 'America/Chicago',
+        settings: { webhookSecret: 'whsec_secret_123' },
+      });
+
+      expect(recordedEvents).toHaveLength(1);
+      expect(recordedEvents[0]).toEqual({
+        organization_id: orgId,
+        actor_id: 'usr_admin',
+        actor_kind: 'authenticated_member',
+        event_type: 'organization.profile_updated',
+        entity_type: 'organization',
+        entity_id: orgId,
+        action: 'update_profile',
+        metadata: {
+          updated_fields: ['business_email', 'business_phone', 'settings', 'timezone'],
+          field_count: 4,
+          has_settings_update: true,
+        },
+      });
+
+      const serialized = JSON.stringify(recordedEvents[0].metadata);
+      expect(serialized).not.toContain('confidential-billing@audited-org.com');
+      expect(serialized).not.toContain('+1-555-0199');
+      expect(serialized).not.toContain('whsec_secret_123');
+      expect(serialized).not.toContain('America/Chicago');
+
+      // Empty update produces no noisy audit record
+      await auditedService.updateOrganizationProfile('usr_admin', orgId, {});
+      expect(recordedEvents).toHaveLength(1);
+    });
+
+    it('does not duplicate RPC-exclusive events and emits zero events on unauthorized or failed updates', async () => {
+      const recordedEvents: RecordAuditEventInput[] = [];
+      const auditWriter: AuditLogWriter = {
+        async recordEvent(input) {
+          recordedEvents.push(input);
+          return `audit-${recordedEvents.length}`;
+        },
+      };
+
+      const auditedService = new OrganizationService(orgRepo, memRepo, auditWriter);
+      const created = await auditedService.createWorkspace('usr_super', {
+        name: 'RPC Exclusive Org',
+        slug: 'rpc-exclusive-org',
+      });
+      const orgId = created.organization.id;
+      const otherOrgId = (
+        await auditedService.createWorkspace('usr_other', {
+          name: 'Other Org',
+          slug: 'other-org',
+        })
+      ).organization.id;
+
+      memRepo.memberships.push(
+        {
+          id: 'mem_super_1',
+          organization_id: orgId,
+          user_id: 'usr_super',
+          role_key: 'super_admin',
+          status: 'active',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+        {
+          id: 'mem_emp_1',
+          organization_id: orgId,
+          user_id: 'usr_emp',
+          role_key: 'employee',
+          status: 'active',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      );
+
+      // RPC-atomic mutations must not emit duplicate TS audit events
+      await auditedService.completeOnboarding('usr_super', orgId);
+      await auditedService.resolveLegacyProfile('usr_super', orgId);
+      await auditedService.manageMembership('usr_super', orgId, {
+        target_user_id: 'usr_emp',
+        action: 'update_role',
+        new_role: 'manager',
+      });
+      await auditedService.manageLifecycle('usr_super', orgId, {
+        new_status: 'suspended',
+        reason: 'Maintenance',
+      });
+      await auditedService.reactivateVoluntarySuspension('usr_super', orgId);
+
+      // Unauthorized employee & cross-tenant attempts emit zero audit events
+      await expect(
+        auditedService.updateOrganizationProfile('usr_emp', orgId, { timezone: 'UTC' }),
+      ).rejects.toThrowError(UnauthorizedOrganizationAccessError);
+
+      await expect(
+        auditedService.updateOrganizationProfile('usr_super', otherOrgId, { timezone: 'UTC' }),
+      ).rejects.toThrowError(UnauthorizedOrganizationAccessError);
+
+      // Failing repository mutation emits zero audit events
+      orgRepo.profiles.delete(orgId);
+      await expect(
+        auditedService.updateOrganizationProfile('usr_super', orgId, { timezone: 'UTC' }),
+      ).rejects.toThrow('Profile not found');
+
+      expect(recordedEvents).toHaveLength(0);
     });
   });
 });

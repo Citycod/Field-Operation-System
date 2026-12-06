@@ -250,6 +250,20 @@ export function submissionApiError(error: unknown) {
       ? error.message
       : "Unexpected submission operation failure";
 
+  if (
+    message.includes("AUDIT_LOG_FAILED") ||
+    message.includes("Failed to record audit event")
+  ) {
+    return NextResponse.json(
+      {
+        error:
+          "Unable to complete operation because audit logging is temporarily unavailable. Please try again.",
+        code: "AUDIT_LOG_UNAVAILABLE",
+      },
+      { status: 503 },
+    );
+  }
+
   if (message === "AUTHENTICATION_REQUIRED") {
     return NextResponse.json(
       { error: "Sign in is required.", code: "UNAUTHENTICATED" },

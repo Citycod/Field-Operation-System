@@ -1,9 +1,24 @@
 "use client";
 
-import { useState, useEffect, useCallback, use } from "react";
+import { useState, useEffect, useCallback, useRef, use } from "react";
 import { FormRenderer, type RendererValue } from "@field/form-renderer";
 import type { FormSchemaV1 } from "@field/form-engine";
 import "@field/form-renderer/styles.css";
+
+function generateAttemptIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 interface PublicFormResponse {
   form: {
@@ -42,6 +57,10 @@ export default function PublicFormPage({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submittedData, setSubmittedData] =
     useState<SubmissionSuccessData | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
+    generateAttemptIdempotencyKey(),
+  );
+  const inFlightRef = useRef(false);
 
   const fetchForm = useCallback(async () => {
     setLoading(true);
@@ -69,10 +88,13 @@ export default function PublicFormPage({
   }, [slugOrId]);
 
   useEffect(() => {
+    setIdempotencyKey(generateAttemptIdempotencyKey());
     void fetchForm();
   }, [fetchForm]);
 
   const handleSubmit = async (values: RendererValue) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -80,7 +102,10 @@ export default function PublicFormPage({
         `/api/public/forms/${encodeURIComponent(slugOrId)}/submissions`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": idempotencyKey,
+          },
           body: JSON.stringify({
             fields: values.fields,
             details: values.details,
@@ -101,6 +126,7 @@ export default function PublicFormPage({
         err instanceof Error ? err.message : "Submission failed. Please try again.",
       );
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
   };
@@ -108,6 +134,7 @@ export default function PublicFormPage({
   const handleReset = () => {
     setSubmittedData(null);
     setSubmitError(null);
+    setIdempotencyKey(generateAttemptIdempotencyKey());
     void fetchForm();
   };
 

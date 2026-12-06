@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { FormService } from '../form-service';
 import { FormRepository, FormEntity, FormVersionEntity } from '../../repositories/form-repository';
 import { MembershipRepository } from '../../repositories/membership-repository';
-import { OrganizationMembership, PlatformRole } from '@field/types';
+import type { AuditLogWriter } from '../../repositories/audit-log-repository';
+import { OrganizationMembership, PlatformRole, RecordAuditEventInput } from '@field/types';
 import { MINIMAL_VALID_SCHEMA, createDefaultFlowWorkflow, type FormSchemaV1 } from '@field/form-engine';
 
 class MockMembershipRepository implements MembershipRepository {
@@ -1607,6 +1608,394 @@ describe('FormService', () => {
       ).rejects.toThrow(
         'Cannot modify section key "section_fixed" to "section_renamed" because the form is locked (already published or has submissions).',
       );
+    });
+  });
+
+  describe('Stage 3 — FormService Audit Instrumentation', () => {
+    let recordedEvents: RecordAuditEventInput[];
+    let auditWriter: AuditLogWriter;
+    let auditedFormService: FormService;
+
+    beforeEach(() => {
+      recordedEvents = [];
+      auditWriter = {
+        recordEvent: vi.fn(async (input: RecordAuditEventInput) => {
+          recordedEvents.push(input);
+          return `audit_${recordedEvents.length}`;
+        }),
+      };
+      auditedFormService = new FormService(
+        formRepo,
+        membershipRepo,
+        undefined,
+        auditWriter,
+      );
+    });
+
+    it('records form.created, form.draft_saved, and form.draft_created with safe minimal metadata', async () => {
+      const created = await auditedFormService.createForm({
+        userId: userA,
+        organizationId: orgA,
+        key: 'inspection_log',
+        title: 'Inspection Log',
+        description: 'Daily safety log',
+      });
+
+      expect(recordedEvents).toHaveLength(1);
+      expect(recordedEvents[0]).toEqual({
+        organization_id: orgA,
+        actor_id: userA,
+        actor_kind: 'authenticated_member',
+        event_type: 'form.created',
+        entity_type: 'form',
+        entity_id: created.form.id,
+        action: 'create_form',
+        metadata: {
+          form_key: 'inspection_log',
+          version_id: created.version.id,
+          version_number: 1,
+        },
+      });
+      expect(JSON.stringify(recordedEvents[0].metadata)).not.toContain('Daily safety log');
+
+      const draftSchema = structuredClone(MINIMAL_VALID_SCHEMA) as FormSchemaV1;
+      draftSchema.header.sections = [
+        {
+          id: 'sec_h1',
+          key: 'summary',
+          title: 'Summary',
+          order: 0,
+          fields: [
+            {
+              id: 'hdr_priority',
+              key: 'priority',
+              label: 'Priority',
+              type: 'text',
+              order: 0,
+            },
+            {
+              id: 'fld_reason',
+              key: 'reason',
+              label: 'Reason',
+              type: 'text',
+              order: 1,
+            },
+          ],
+        },
+      ];
+      draftSchema.rules = [
+        {
+          id: 'rule_1',
+          key: 'require_reason_rule',
+          name: 'Require reason for high priority',
+          enabled: true,
+          conditions: [
+            {
+              id: 'cond_1',
+              fieldId: 'hdr_priority',
+              operator: 'equals',
+              value: 'high',
+            },
+          ],
+          actions: [
+            {
+              id: 'act_1',
+              targetFieldId: 'fld_reason',
+              action: 'require',
+            },
+          ],
+        },
+      ];
+      draftSchema.workflow = createDefaultFlowWorkflow();
+
+      await auditedFormService.saveDraft({
+        userId: userA,
+        organizationId: orgA,
+        formId: created.form.id,
+        versionId: created.version.id,
+        schema: draftSchema,
+        changeNote: 'Confidential internal edit note',
+      });
+
+      expect(recordedEvents).toHaveLength(2);
+      expect(recordedEvents[1]).toEqual({
+        organization_id: orgA,
+        actor_id: userA,
+        actor_kind: 'authenticated_member',
+        event_type: 'form.draft_saved',
+        entity_type: 'form_version',
+        entity_id: created.version.id,
+        action: 'save_draft',
+        metadata: {
+          form_id: created.form.id,
+          version_number: 1,
+          tab_count: draftSchema.tabs.length,
+          rule_count: 1,
+          workflow_enabled: true,
+          has_change_note: true,
+        },
+      });
+      const draftMetaSerialized = JSON.stringify(recordedEvents[1].metadata);
+      expect(draftMetaSerialized).not.toContain('Confidential internal edit note');
+      expect(draftMetaSerialized).not.toContain('schema');
+      expect(draftMetaSerialized).not.toContain('rule_1');
+
+      // Publish via RPC -> FormService must NOT duplicate form.version_published
+      await auditedFormService.publishForm({
+        userId: userA,
+        organizationId: orgA,
+        formId: created.form.id,
+        versionId: created.version.id,
+        changeNote: 'v1 release',
+      });
+      expect(recordedEvents).toHaveLength(2);
+      expect(recordedEvents.some((e) => e.event_type === 'form.version_published')).toBe(false);
+
+      // Creating v2 draft from published emits form.draft_created
+      const v2Draft = await auditedFormService.createDraftFromPublished({
+        userId: userA,
+        organizationId: orgA,
+        formId: created.form.id,
+      });
+
+      expect(recordedEvents).toHaveLength(3);
+      expect(recordedEvents[2]).toEqual({
+        organization_id: orgA,
+        actor_id: userA,
+        actor_kind: 'authenticated_member',
+        event_type: 'form.draft_created',
+        entity_type: 'form_version',
+        entity_id: v2Draft.id,
+        action: 'create_draft_from_published',
+        metadata: {
+          form_id: created.form.id,
+          version_number: 2,
+        },
+      });
+    });
+
+    it('records form.public_access_updated on changes only and syncs slug on publish without duplicate publish audit', async () => {
+      const created = await auditedFormService.createForm({
+        userId: userA,
+        organizationId: orgA,
+        key: 'visitor_entry',
+        title: 'Visitor Entry',
+      });
+
+      const schema = structuredClone(MINIMAL_VALID_SCHEMA) as FormSchemaV1;
+      schema.settings = {
+        publicAccess: {
+          enabled: false,
+          customSlug: 'visitor-gate',
+        },
+      };
+
+      await auditedFormService.saveDraft({
+        userId: userA,
+        organizationId: orgA,
+        formId: created.form.id,
+        versionId: created.version.id,
+        schema,
+      });
+      recordedEvents.length = 0;
+
+      // publishForm syncs customSlug -> emits only form.public_access_updated, NOT form.version_published
+      await auditedFormService.publishForm({
+        userId: userA,
+        organizationId: orgA,
+        formId: created.form.id,
+        versionId: created.version.id,
+      });
+
+      expect(recordedEvents).toHaveLength(1);
+      expect(recordedEvents[0]).toEqual({
+        organization_id: orgA,
+        actor_id: userA,
+        actor_kind: 'authenticated_member',
+        event_type: 'form.public_access_updated',
+        entity_type: 'form',
+        entity_id: created.form.id,
+        action: 'sync_public_slug_on_publish',
+        metadata: {
+          is_public: false,
+          has_public_slug: true,
+          public_slug: 'visitor-gate',
+        },
+      });
+
+      await auditedFormService.setPublicAccess({
+        userId: userA,
+        organizationId: orgA,
+        formId: created.form.id,
+        isPublic: true,
+        publicSlug: 'visitor-gate',
+      });
+
+      expect(recordedEvents).toHaveLength(2);
+      expect(recordedEvents[1].action).toBe('set_public_access');
+      expect(recordedEvents[1].metadata).toEqual({
+        is_public: true,
+        has_public_slug: true,
+        public_slug: 'visitor-gate',
+      });
+
+      // Repeating exact same state emits no duplicate audit event
+      await auditedFormService.setPublicAccess({
+        userId: userA,
+        organizationId: orgA,
+        formId: created.form.id,
+        isPublic: true,
+        publicSlug: 'visitor-gate',
+      });
+      expect(recordedEvents).toHaveLength(2);
+    });
+
+    it('records a single form.imported event (no form.created/draft_saved duplicates) and form.exported on export', async () => {
+      const created = await auditedFormService.createForm({
+        userId: userA,
+        organizationId: orgA,
+        key: 'base_equipment',
+        title: 'Equipment Checklist',
+      });
+      const schema = structuredClone(MINIMAL_VALID_SCHEMA) as FormSchemaV1;
+      await auditedFormService.saveDraft({
+        userId: userA,
+        organizationId: orgA,
+        formId: created.form.id,
+        versionId: created.version.id,
+        schema,
+      });
+      recordedEvents.length = 0;
+
+      const exported = await auditedFormService.exportFormVersion({
+        userId: userA,
+        organizationId: orgA,
+        formId: created.form.id,
+        versionId: created.version.id,
+      });
+
+      expect(recordedEvents).toHaveLength(1);
+      expect(recordedEvents[0]).toEqual({
+        organization_id: orgA,
+        actor_id: userA,
+        actor_kind: 'authenticated_member',
+        event_type: 'form.exported',
+        entity_type: 'form_version',
+        entity_id: created.version.id,
+        action: 'export_form_version',
+        metadata: {
+          form_id: created.form.id,
+          form_key: 'base_equipment',
+          version_number: 1,
+          version_status: 'draft',
+        },
+      });
+      expect(JSON.stringify(recordedEvents[0].metadata)).not.toContain('sections');
+
+      recordedEvents.length = 0;
+
+      const imported = await auditedFormService.importFormDefinition({
+        userId: userA,
+        organizationId: orgA,
+        rawPayload: exported.envelope,
+        title: 'Imported Equipment Checklist',
+      });
+
+      expect(recordedEvents).toHaveLength(1);
+      expect(recordedEvents[0]).toEqual({
+        organization_id: orgA,
+        actor_id: userA,
+        actor_kind: 'authenticated_member',
+        event_type: 'form.imported',
+        entity_type: 'form',
+        entity_id: imported.form.id,
+        action: 'import_form',
+        metadata: {
+          form_key: imported.form.key,
+          version_id: imported.version.id,
+          version_number: 1,
+          tab_count: imported.version.schema_jsonb.tabs.length,
+          rule_count: imported.version.schema_jsonb.rules.length,
+          workflow_enabled: false,
+        },
+      });
+      expect(recordedEvents.some((e) => e.event_type === 'form.created')).toBe(false);
+      expect(recordedEvents.some((e) => e.event_type === 'form.draft_saved')).toBe(false);
+    });
+
+    it('emits zero audit events on failed, unauthorized, or cross-tenant operations', async () => {
+      membershipRepo.addMembership('emp_a', orgA, 'employee', 'active');
+
+      // Non-admin createForm rejected
+      await expect(
+        auditedFormService.createForm({
+          userId: 'emp_a',
+          organizationId: orgA,
+          key: 'denied_form',
+          title: 'Denied Form',
+        }),
+      ).rejects.toThrow('Unauthorized');
+
+      // Cross-tenant createForm rejected
+      await expect(
+        auditedFormService.createForm({
+          userId: userA,
+          organizationId: orgB,
+          key: 'cross_tenant_form',
+          title: 'Cross Tenant',
+        }),
+      ).rejects.toThrow('Unauthorized');
+
+      const created = await formService.createForm({
+        userId: userA,
+        organizationId: orgA,
+        key: 'org_a_only',
+        title: 'Org A Only',
+      });
+      recordedEvents.length = 0;
+
+      // Cross-tenant saveDraft rejected
+      await expect(
+        auditedFormService.saveDraft({
+          userId: userB,
+          organizationId: orgA,
+          formId: created.form.id,
+          versionId: created.version.id,
+          schema: structuredClone(MINIMAL_VALID_SCHEMA) as FormSchemaV1,
+        }),
+      ).rejects.toThrow('Unauthorized');
+
+      // Invalid schema saveDraft rejected
+      await expect(
+        auditedFormService.saveDraft({
+          userId: userA,
+          organizationId: orgA,
+          formId: created.form.id,
+          versionId: created.version.id,
+          schema: { schemaVersion: 1 } as any,
+        }),
+      ).rejects.toThrow('Draft schema validation failed');
+
+      // Invalid import payload rejected
+      await expect(
+        auditedFormService.importFormDefinition({
+          userId: userA,
+          organizationId: orgA,
+          rawPayload: { invalid: true },
+        }),
+      ).rejects.toThrow();
+
+      // Pre-publish public access rejected
+      await expect(
+        auditedFormService.setPublicAccess({
+          userId: userA,
+          organizationId: orgA,
+          formId: created.form.id,
+          isPublic: true,
+        }),
+      ).rejects.toThrow('Cannot enable public access');
+
+      expect(recordedEvents).toHaveLength(0);
     });
   });
 

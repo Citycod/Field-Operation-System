@@ -10,6 +10,7 @@ import {
   DataSourceSummary,
 } from '../repositories/data-source-repository';
 import { MembershipRepository } from '../repositories/membership-repository';
+import type { AuditLogWriter } from '../repositories/audit-log-repository';
 import { hasPermission } from '../permissions/permissions';
 import type {
   DetailsColumnDefinition,
@@ -138,7 +139,30 @@ export class DataSourceService {
   constructor(
     private readonly dataSourceRepository: DataSourceRepository,
     private readonly membershipRepository: MembershipRepository,
+    private readonly auditLogWriter?: AuditLogWriter,
   ) {}
+
+  private async recordAudit(params: {
+    organizationId: string;
+    userId: string;
+    eventType: string;
+    entityType: string;
+    entityId: string;
+    action: string;
+    metadata?: Record<string, unknown>;
+  }): Promise<void> {
+    if (!this.auditLogWriter) return;
+    await this.auditLogWriter.recordEvent({
+      organization_id: params.organizationId,
+      actor_id: params.userId,
+      actor_kind: 'authenticated_member',
+      event_type: params.eventType,
+      entity_type: params.entityType,
+      entity_id: params.entityId,
+      action: params.action,
+      metadata: params.metadata,
+    });
+  }
 
   private async assertReadAccess(
     userId: string,
@@ -340,7 +364,7 @@ export class DataSourceService {
       ),
     }));
 
-    return this.dataSourceRepository.createDataSource({
+    const created = await this.dataSourceRepository.createDataSource({
       organizationId: params.organizationId,
       key,
       name,
@@ -351,6 +375,23 @@ export class DataSourceService {
       fields: validatedFields,
       items: validatedItems,
     });
+
+    await this.recordAudit({
+      organizationId: params.organizationId,
+      userId: params.userId,
+      eventType: 'data_source.created',
+      entityType: 'data_source',
+      entityId: created.id,
+      action: 'create_data_source',
+      metadata: {
+        source_key: created.key,
+        status: created.status,
+        field_count: created.fields.length,
+        initial_item_count: created.items.length,
+      },
+    });
+
+    return created;
   }
 
   async updateDataSource(params: {
@@ -401,7 +442,7 @@ export class DataSourceService {
       throw new Error(`Invalid data source status '${params.status}'.`);
     }
 
-    return this.dataSourceRepository.updateDataSource({
+    const updated = await this.dataSourceRepository.updateDataSource({
       id: existing.id,
       organizationId: params.organizationId,
       name: params.name !== undefined ? params.name.trim() : undefined,
@@ -414,6 +455,32 @@ export class DataSourceService {
       status: params.status,
       fields: params.fields !== undefined ? validatedFields : undefined,
     });
+
+    const updatedFields: string[] = [];
+    if (params.name !== undefined) updatedFields.push('name');
+    if (params.description !== undefined) updatedFields.push('description');
+    if (params.displayFieldKey !== undefined) updatedFields.push('display_field_key');
+    if (params.valueFieldKey !== undefined) updatedFields.push('value_field_key');
+    if (params.status !== undefined) updatedFields.push('status');
+    if (params.fields !== undefined) updatedFields.push('fields');
+
+    await this.recordAudit({
+      organizationId: params.organizationId,
+      userId: params.userId,
+      eventType: 'data_source.updated',
+      entityType: 'data_source',
+      entityId: updated.id,
+      action: 'update_data_source',
+      metadata: {
+        source_key: updated.key,
+        previous_status: existing.status,
+        status: updated.status,
+        field_count: updated.fields.length,
+        updated_fields: updatedFields,
+      },
+    });
+
+    return updated;
   }
 
   async createItem(params: {
@@ -451,13 +518,30 @@ export class DataSourceService {
       );
     }
 
-    return this.dataSourceRepository.createItem({
+    const createdItem = await this.dataSourceRepository.createItem({
       dataSourceId: source.id,
       organizationId: params.organizationId,
       data: sanitized,
       status: params.status ?? 'active',
       createdBy: params.userId,
     });
+
+    await this.recordAudit({
+      organizationId: params.organizationId,
+      userId: params.userId,
+      eventType: 'data_source.item_created',
+      entityType: 'data_source_item',
+      entityId: createdItem.id,
+      action: 'create_data_source_item',
+      metadata: {
+        data_source_id: source.id,
+        source_key: source.key,
+        status: createdItem.status,
+        field_key_count: Object.keys(sanitized).length,
+      },
+    });
+
+    return createdItem;
   }
 
   async updateItem(params: {
@@ -507,13 +591,32 @@ export class DataSourceService {
       }
     }
 
-    return this.dataSourceRepository.updateItem({
+    const updatedItem = await this.dataSourceRepository.updateItem({
       itemId: params.itemId,
       dataSourceId: source.id,
       organizationId: params.organizationId,
       data: sanitized,
       status: params.status,
     });
+
+    await this.recordAudit({
+      organizationId: params.organizationId,
+      userId: params.userId,
+      eventType: 'data_source.item_updated',
+      entityType: 'data_source_item',
+      entityId: updatedItem.id,
+      action: 'update_data_source_item',
+      metadata: {
+        data_source_id: source.id,
+        source_key: source.key,
+        previous_status: existingItem.status,
+        status: updatedItem.status,
+        data_updated: params.data !== undefined,
+        status_updated: params.status !== undefined,
+      },
+    });
+
+    return updatedItem;
   }
 
   async deleteItem(params: {
@@ -532,11 +635,32 @@ export class DataSourceService {
       throw new Error('Data source not found.');
     }
 
+    const existingItem = source.items.find((item) => item.id === params.itemId);
+    if (!existingItem) {
+      throw new Error('Data source item not found.');
+    }
+
     await this.dataSourceRepository.deleteItem({
       itemId: params.itemId,
       dataSourceId: source.id,
       organizationId: params.organizationId,
     });
+
+    if (existingItem.status !== 'inactive') {
+      await this.recordAudit({
+        organizationId: params.organizationId,
+        userId: params.userId,
+        eventType: 'data_source.item_deleted',
+        entityType: 'data_source_item',
+        entityId: existingItem.id,
+        action: 'delete_data_source_item',
+        metadata: {
+          data_source_id: source.id,
+          source_key: source.key,
+          previous_status: existingItem.status,
+        },
+      });
+    }
   }
 
   async resolveLookupOptions(params: {

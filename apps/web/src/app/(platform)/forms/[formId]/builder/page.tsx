@@ -376,7 +376,7 @@ export default function ProductionFormBuilderPage() {
   return (
     <div className="space-y-3">
       <nav className="text-xs text-slate-500">
-        <Link href="/forms" className="font-semibold text-emerald-700">
+        <Link href="/forms" className="font-semibold text-blue-700">
           Form Library
         </Link>
         {" / Builder"}
@@ -434,7 +434,7 @@ export default function ProductionFormBuilderPage() {
                   <button
                     type="button"
                     onClick={() => setShareDialogOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded border border-emerald-700 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-800 shadow-sm hover:bg-emerald-100"
+                    className="inline-flex items-center gap-1.5 rounded border border-blue-700 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-800 shadow-sm hover:bg-blue-100"
                   >
                     ↗ Share Form Link
                   </button>
@@ -444,7 +444,7 @@ export default function ProductionFormBuilderPage() {
                 type="button"
                 disabled={creatingDraft}
                 onClick={() => void createDraft()}
-                className="rounded bg-emerald-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 hover:bg-emerald-800"
+                className="rounded bg-blue-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 hover:bg-blue-800"
               >
                 {creatingDraft ? "Creating draft…" : "Create Draft from Published"}
               </button>
@@ -481,7 +481,7 @@ export default function ProductionFormBuilderPage() {
                           <span
                             className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                               v.status === "published"
-                                ? "bg-emerald-100 text-emerald-800"
+                                ? "bg-blue-100 text-blue-800"
                                 : v.status === "draft"
                                   ? "bg-amber-100 text-amber-800"
                                   : "bg-slate-100 text-slate-700"
@@ -507,7 +507,7 @@ export default function ProductionFormBuilderPage() {
                           <button
                             type="button"
                             onClick={() => setPreviewVersion(v)}
-                            className="rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                            className="rounded border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-800 hover:bg-blue-100"
                             title={`Preview Version ${v.version_number}`}
                           >
                             ▷ Preview
@@ -587,7 +587,7 @@ export default function ProductionFormBuilderPage() {
                 onClick={() => setViewingSchema(null)}
                 className="text-slate-400 hover:text-slate-600 text-lg font-bold"
               >
-                ×
+                Ã—
               </button>
             </div>
             <div className="my-4 flex-1 overflow-auto rounded bg-slate-950 p-4 font-mono text-xs text-slate-200">
@@ -612,7 +612,7 @@ export default function ProductionFormBuilderPage() {
               <button
                 type="button"
                 onClick={() => setViewingSchema(null)}
-                className="rounded bg-emerald-700 px-4 py-1.5 text-xs font-semibold text-white"
+                className="rounded bg-blue-700 px-4 py-1.5 text-xs font-semibold text-white"
               >
                 Close
               </button>

@@ -61,7 +61,7 @@ export default function FormLibraryPage() {
       <header className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <FileSpreadsheet className="h-5 w-5 text-emerald-700" />
+            <FileSpreadsheet className="h-5 w-5 text-blue-700" />
             <h1 className="text-xl font-bold">Form Library</h1>
           </div>
           <p className="mt-1 text-xs text-slate-500">
@@ -84,7 +84,7 @@ export default function FormLibraryPage() {
           </button>
           <Link
             href="/forms/new"
-            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-emerald-700 px-4 text-xs font-semibold text-white sm:h-9 sm:w-auto"
+            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-blue-700 px-4 text-xs font-semibold text-white sm:h-9 sm:w-auto"
           >
             <Plus className="h-4 w-4" />
             Create Form
@@ -110,14 +110,14 @@ export default function FormLibraryPage() {
       )}
       {state === "ready" && forms.length === 0 && (
         <div className="border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
-          <FileSpreadsheet className="mx-auto h-9 w-9 text-emerald-700" />
+          <FileSpreadsheet className="mx-auto h-9 w-9 text-blue-700" />
           <h2 className="mt-3 font-semibold">No forms yet</h2>
           <p className="mt-1 text-xs text-slate-500">
             Create the first draft form for this organization.
           </p>
           <Link
             href="/forms/new"
-            className="mt-4 inline-flex rounded bg-emerald-700 px-4 py-2 text-xs font-semibold text-white"
+            className="mt-4 inline-flex rounded bg-blue-700 px-4 py-2 text-xs font-semibold text-white"
           >
             Create Form
           </Link>
@@ -163,7 +163,7 @@ export default function FormLibraryPage() {
                     </td>
                     <td className="px-4 py-3">
                       <span
-                        className={`rounded px-2 py-1 font-semibold ${form.draft_version_number ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}
+                        className={`rounded px-2 py-1 font-semibold ${form.draft_version_number ? "bg-amber-100 text-amber-800" : "bg-blue-100 text-blue-800"}`}
                       >
                         {form.draft_version_number
                           ? "Draft"
@@ -200,7 +200,7 @@ export default function FormLibraryPage() {
                               ▷ Preview
                             </Link>
                             <Link
-                              className="font-medium text-emerald-700 hover:underline"
+                              className="font-medium text-blue-700 hover:underline"
                               href={`/forms/${form.id}/builder`}
                               title="Open builder & sharing"
                             >
@@ -209,7 +209,7 @@ export default function FormLibraryPage() {
                           </>
                         )}
                         <Link
-                          className="font-semibold text-emerald-700"
+                          className="font-semibold text-blue-700"
                           href={`/forms/${form.id}/builder`}
                         >
                           {form.draft_version_number
@@ -244,7 +244,7 @@ export default function FormLibraryPage() {
                     </p>
                   </div>
                   <span
-                    className={`shrink-0 rounded px-2 py-1 text-[11px] font-semibold ${form.draft_version_number ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}
+                    className={`shrink-0 rounded px-2 py-1 text-[11px] font-semibold ${form.draft_version_number ? "bg-amber-100 text-amber-800" : "bg-blue-100 text-blue-800"}`}
                   >
                     {form.draft_version_number
                       ? "Draft"
@@ -280,7 +280,7 @@ export default function FormLibraryPage() {
                     </Link>
                   )}
                   <Link
-                    className="inline-flex min-h-10 flex-1 items-center justify-center rounded border border-emerald-700 font-semibold text-emerald-700 text-xs"
+                    className="inline-flex min-h-10 flex-1 items-center justify-center rounded border border-blue-700 font-semibold text-blue-700 text-xs"
                     href={`/forms/${form.id}/builder`}
                   >
                     {form.draft_version_number ? "Open builder" : "View form"}
@@ -354,7 +354,7 @@ export default function FormLibraryPage() {
                   value={importTitle}
                   onChange={(e) => setImportTitle(e.target.value)}
                   placeholder="Leave blank to use title from JSON"
-                  className="h-9 w-full rounded border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-emerald-600 focus:outline-hidden"
+                  className="h-9 w-full rounded border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-blue-600 focus:outline-hidden"
                 />
               </div>
 
@@ -371,7 +371,7 @@ export default function FormLibraryPage() {
                     if (importError) setImportError(null);
                   }}
                   placeholder='{"exportFormatVersion": 1, "schema": { ... }}'
-                  className="w-full rounded border border-slate-300 bg-slate-50 p-2.5 font-mono text-xs text-slate-900 focus:border-emerald-600 focus:outline-hidden"
+                  className="w-full rounded border border-slate-300 bg-slate-50 p-2.5 font-mono text-xs text-slate-900 focus:border-blue-600 focus:outline-hidden"
                 />
               </div>
 
@@ -422,7 +422,7 @@ export default function FormLibraryPage() {
                     setImporting(false);
                   }
                 }}
-                className="rounded bg-emerald-700 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                className="rounded bg-blue-700 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
               >
                 {importing ? "Importing…" : "Import as Draft"}
               </button>

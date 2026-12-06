@@ -393,7 +393,7 @@ export default function DataSourcesPage() {
       <header className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <Database className="h-5 w-5 text-emerald-700" />
+            <Database className="h-5 w-5 text-blue-700" />
             <h1 className="text-xl font-bold text-slate-900">Data Sources</h1>
           </div>
           <p className="mt-1 text-xs text-slate-500">
@@ -408,7 +408,7 @@ export default function DataSourcesPage() {
               setCreateError("");
               setShowCreateModal(true);
             }}
-            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-emerald-700 px-4 text-xs font-semibold text-white hover:bg-emerald-800 sm:h-9 sm:w-auto"
+            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-blue-700 px-4 text-xs font-semibold text-white hover:bg-blue-800 sm:h-9 sm:w-auto"
           >
             <Plus className="h-4 w-4" />
             Create Data Source
@@ -437,7 +437,7 @@ export default function DataSourcesPage() {
 
       {state === "ready" && sources.length === 0 && (
         <div className="border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
-          <Database className="mx-auto h-9 w-9 text-emerald-700" />
+          <Database className="mx-auto h-9 w-9 text-blue-700" />
           <h2 className="mt-3 font-semibold text-slate-900">
             No data sources yet
           </h2>
@@ -448,7 +448,7 @@ export default function DataSourcesPage() {
             <button
               type="button"
               onClick={() => setShowCreateModal(true)}
-              className="mt-4 inline-flex rounded bg-emerald-700 px-4 py-2 text-xs font-semibold text-white"
+              className="mt-4 inline-flex rounded bg-blue-700 px-4 py-2 text-xs font-semibold text-white"
             >
               Create Data Source
             </button>
@@ -485,7 +485,7 @@ export default function DataSourcesPage() {
                     onClick={() => setSelectedSourceId(source.id)}
                     className={`flex w-full flex-col gap-1.5 p-3.5 text-left transition-colors ${
                       isSelected
-                        ? "border-l-4 border-l-emerald-700 bg-emerald-50/50"
+                        ? "border-l-4 border-l-blue-700 bg-blue-50/50"
                         : "hover:bg-slate-50"
                     }`}
                   >
@@ -501,7 +501,7 @@ export default function DataSourcesPage() {
                       <span
                         className={`shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold capitalize ${
                           source.status === "active"
-                            ? "bg-emerald-100 text-emerald-800"
+                            ? "bg-blue-100 text-blue-800"
                             : "bg-slate-200 text-slate-700"
                         }`}
                       >
@@ -562,7 +562,7 @@ export default function DataSourcesPage() {
                         <span
                           className={`rounded px-2 py-0.5 text-[11px] font-semibold capitalize ${
                             selectedDetail.status === "active"
-                              ? "bg-emerald-100 text-emerald-800"
+                              ? "bg-blue-100 text-blue-800"
                               : "bg-slate-200 text-slate-700"
                           }`}
                         >
@@ -714,7 +714,7 @@ export default function DataSourcesPage() {
                                 },
                               ])
                             }
-                            className="font-semibold text-emerald-700 hover:underline"
+                            className="font-semibold text-blue-700 hover:underline"
                           >
                             + Add field
                           </button>
@@ -827,7 +827,7 @@ export default function DataSourcesPage() {
                         <button
                           type="submit"
                           disabled={metaSaving}
-                          className="h-8 rounded bg-emerald-700 px-3 font-semibold text-white disabled:opacity-60"
+                          className="h-8 rounded bg-blue-700 px-3 font-semibold text-white disabled:opacity-60"
                         >
                           {metaSaving ? "Saving…" : "Save Changes"}
                         </button>
@@ -852,7 +852,7 @@ export default function DataSourcesPage() {
                       <button
                         type="button"
                         onClick={openAddItemForm}
-                        className="inline-flex h-8 items-center gap-1.5 rounded bg-emerald-700 px-3 text-xs font-semibold text-white hover:bg-emerald-800"
+                        className="inline-flex h-8 items-center gap-1.5 rounded bg-blue-700 px-3 text-xs font-semibold text-white hover:bg-blue-800"
                       >
                         <Plus className="h-3.5 w-3.5" />
                         Add Item
@@ -929,7 +929,7 @@ export default function DataSourcesPage() {
                         <button
                           type="submit"
                           disabled={itemSaving}
-                          className="h-8 rounded bg-emerald-700 px-3 font-semibold text-white disabled:opacity-60"
+                          className="h-8 rounded bg-blue-700 px-3 font-semibold text-white disabled:opacity-60"
                         >
                           {itemSaving ? "Saving…" : "Save Item"}
                         </button>
@@ -976,7 +976,7 @@ export default function DataSourcesPage() {
                             ))}
                             <td className="px-3 py-2.5">
                               {item.status === "active" ? (
-                                <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                                <span className="inline-flex items-center gap-1 rounded bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
                                   <CheckCircle2 className="h-3 w-3" />
                                   Active
                                 </span>
@@ -992,7 +992,7 @@ export default function DataSourcesPage() {
                                 <button
                                   type="button"
                                   onClick={() => openEditItemForm(item)}
-                                  className="font-semibold text-emerald-700 hover:underline"
+                                  className="font-semibold text-blue-700 hover:underline"
                                 >
                                   Edit
                                 </button>
@@ -1118,7 +1118,7 @@ export default function DataSourcesPage() {
                         },
                       ])
                     }
-                    className="font-semibold text-emerald-700 hover:underline"
+                    className="font-semibold text-blue-700 hover:underline"
                   >
                     + Add field
                   </button>
@@ -1233,7 +1233,7 @@ export default function DataSourcesPage() {
                 <button
                   type="submit"
                   disabled={creating}
-                  className="inline-flex h-9 items-center gap-1.5 rounded bg-emerald-700 px-4 font-semibold text-white disabled:opacity-60"
+                  className="inline-flex h-9 items-center gap-1.5 rounded bg-blue-700 px-4 font-semibold text-white disabled:opacity-60"
                 >
                   {creating && (
                     <RefreshCw className="h-3.5 w-3.5 animate-spin" />

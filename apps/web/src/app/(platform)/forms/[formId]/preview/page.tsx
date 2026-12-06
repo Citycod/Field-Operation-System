@@ -97,13 +97,13 @@ export default function PublishedFormPreviewPage({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-4">
         <div>
           <nav className="text-xs text-slate-500 mb-1">
-            <Link href="/forms" className="font-semibold text-emerald-700 hover:underline">
+            <Link href="/forms" className="font-semibold text-blue-700 hover:underline">
               Form Library
             </Link>
             {" / "}
             <Link
               href={`/forms/${formId}/builder`}
-              className="font-semibold text-emerald-700 hover:underline"
+              className="font-semibold text-blue-700 hover:underline"
             >
               Builder
             </Link>
@@ -114,7 +114,7 @@ export default function PublishedFormPreviewPage({
               {data?.form.title ?? "Published Form Preview"}
             </h1>
             {data?.publishedVersion && (
-              <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800">
+              <span className="rounded bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-800">
                 v{data.publishedVersion.version_number} Published
               </span>
             )}

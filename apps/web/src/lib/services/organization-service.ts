@@ -1,5 +1,6 @@
 import { OrganizationRepository } from '../repositories/organization-repository';
 import { MembershipRepository } from '../repositories/membership-repository';
+import type { AuditLogWriter } from '../repositories/audit-log-repository';
 import {
   Organization,
   OrganizationProfile,
@@ -46,7 +47,30 @@ export class OrganizationService {
   constructor(
     private readonly organizationRepository: OrganizationRepository,
     private readonly membershipRepository: MembershipRepository,
+    private readonly auditLogWriter?: AuditLogWriter,
   ) {}
+
+  private async recordAudit(params: {
+    organizationId: string;
+    userId: string;
+    eventType: string;
+    entityType: string;
+    entityId: string;
+    action: string;
+    metadata?: Record<string, unknown>;
+  }): Promise<void> {
+    if (!this.auditLogWriter) return;
+    await this.auditLogWriter.recordEvent({
+      organization_id: params.organizationId,
+      actor_id: params.userId,
+      actor_kind: 'authenticated_member',
+      event_type: params.eventType,
+      entity_type: params.entityType,
+      entity_id: params.entityId,
+      action: params.action,
+      metadata: params.metadata,
+    });
+  }
 
   async createWorkspace(
     userId: string,
@@ -135,7 +159,30 @@ export class OrganizationService {
       );
     }
 
-    return this.organizationRepository.updateProfile(organizationId, updates);
+    const updated = await this.organizationRepository.updateProfile(organizationId, updates);
+
+    const updatedFields = Object.entries(updates)
+      .filter(([, value]) => value !== undefined)
+      .map(([key]) => key)
+      .sort();
+
+    if (updatedFields.length > 0) {
+      await this.recordAudit({
+        organizationId,
+        userId,
+        eventType: 'organization.profile_updated',
+        entityType: 'organization',
+        entityId: organizationId,
+        action: 'update_profile',
+        metadata: {
+          updated_fields: updatedFields,
+          field_count: updatedFields.length,
+          has_settings_update: updates.settings !== undefined,
+        },
+      });
+    }
+
+    return updated;
   }
 
   async listUserOrganizations(userId: string): Promise<Organization[]> {

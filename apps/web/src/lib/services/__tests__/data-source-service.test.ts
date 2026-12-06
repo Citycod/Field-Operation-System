@@ -14,7 +14,13 @@ import type {
   DataSourceSummary,
 } from "../../repositories/data-source-repository";
 import type { MembershipRepository } from "../../repositories/membership-repository";
-import type { OrganizationMembership, OrganizationMemberRosterItem, PlatformRole } from "@field/types";
+import type { AuditLogWriter } from "../../repositories/audit-log-repository";
+import type {
+  OrganizationMembership,
+  OrganizationMemberRosterItem,
+  PlatformRole,
+  RecordAuditEventInput,
+} from "@field/types";
 import {
   MINIMAL_VALID_SCHEMA,
   validatePublishableSchema,
@@ -847,6 +853,288 @@ describe("DataSourceService & Phase 4 Lookups", () => {
         { key: "DEPT_HR", value: "DEPT_HR", label: "Human Resources" },
         { key: "DEPT_ENG", value: "DEPT_ENG", label: "Engineering" },
       ]);
+    });
+  });
+
+  describe("Phase 9 Stage 5 — DataSource Audit Instrumentation", () => {
+    it("records create, update, and item lifecycle audit events with minimized metadata and zero item data leaks", async () => {
+      const recordedEvents: RecordAuditEventInput[] = [];
+      const auditWriter: AuditLogWriter = {
+        async recordEvent(input) {
+          recordedEvents.push(input);
+          return `audit-${recordedEvents.length}`;
+        },
+      };
+
+      const auditedService = new DataSourceService(
+        dataSourceRepo,
+        membershipRepo,
+        auditWriter,
+      );
+
+      const created = await auditedService.createDataSource({
+        userId: adminA,
+        organizationId: orgA,
+        name: "Approved Vendors",
+        key: "approved_vendors",
+        displayFieldKey: "vendor_name",
+        valueFieldKey: "vendor_code",
+        fields: [
+          { key: "vendor_code", label: "Vendor Code", field_type: "text", required: true },
+          { key: "vendor_name", label: "Vendor Name", field_type: "text", required: true },
+          { key: "contact_email", label: "Contact Email", field_type: "text", required: false },
+        ],
+        items: [
+          {
+            data: {
+              vendor_code: "V001",
+              vendor_name: "Initial Confidential Vendor",
+              contact_email: "secret-vendor@example.com",
+            },
+          },
+        ],
+      });
+
+      expect(recordedEvents).toHaveLength(1);
+      expect(recordedEvents[0]).toEqual({
+        organization_id: orgA,
+        actor_id: adminA,
+        actor_kind: "authenticated_member",
+        event_type: "data_source.created",
+        entity_type: "data_source",
+        entity_id: created.id,
+        action: "create_data_source",
+        metadata: {
+          source_key: "approved_vendors",
+          status: "active",
+          field_count: 3,
+          initial_item_count: 1,
+        },
+      });
+
+      const updated = await auditedService.updateDataSource({
+        userId: adminA,
+        organizationId: orgA,
+        dataSourceId: created.id,
+        name: "Approved Global Vendors",
+        status: "inactive",
+      });
+
+      expect(recordedEvents).toHaveLength(2);
+      expect(recordedEvents[1]).toEqual({
+        organization_id: orgA,
+        actor_id: adminA,
+        actor_kind: "authenticated_member",
+        event_type: "data_source.updated",
+        entity_type: "data_source",
+        entity_id: updated.id,
+        action: "update_data_source",
+        metadata: {
+          source_key: "approved_vendors",
+          previous_status: "active",
+          status: "inactive",
+          field_count: 3,
+          updated_fields: ["name", "status"],
+        },
+      });
+
+      const createdItem = await auditedService.createItem({
+        userId: adminA,
+        organizationId: orgA,
+        dataSourceId: created.id,
+        data: {
+          vendor_code: "V002",
+          vendor_name: "Confidential Beta Partner",
+          contact_email: "private-partner@example.com",
+        },
+      });
+
+      expect(recordedEvents).toHaveLength(3);
+      expect(recordedEvents[2]).toEqual({
+        organization_id: orgA,
+        actor_id: adminA,
+        actor_kind: "authenticated_member",
+        event_type: "data_source.item_created",
+        entity_type: "data_source_item",
+        entity_id: createdItem.id,
+        action: "create_data_source_item",
+        metadata: {
+          data_source_id: created.id,
+          source_key: "approved_vendors",
+          status: "active",
+          field_key_count: 3,
+        },
+      });
+
+      await auditedService.updateItem({
+        userId: adminA,
+        organizationId: orgA,
+        dataSourceId: created.id,
+        itemId: createdItem.id,
+        data: {
+          vendor_code: "V002",
+          vendor_name: "Updated Secret Name",
+        },
+      });
+
+      expect(recordedEvents).toHaveLength(4);
+      expect(recordedEvents[3]).toEqual({
+        organization_id: orgA,
+        actor_id: adminA,
+        actor_kind: "authenticated_member",
+        event_type: "data_source.item_updated",
+        entity_type: "data_source_item",
+        entity_id: createdItem.id,
+        action: "update_data_source_item",
+        metadata: {
+          data_source_id: created.id,
+          source_key: "approved_vendors",
+          previous_status: "active",
+          status: "active",
+          data_updated: true,
+          status_updated: false,
+        },
+      });
+
+      await auditedService.deleteItem({
+        userId: adminA,
+        organizationId: orgA,
+        dataSourceId: created.id,
+        itemId: createdItem.id,
+      });
+
+      expect(recordedEvents).toHaveLength(5);
+      expect(recordedEvents[4]).toEqual({
+        organization_id: orgA,
+        actor_id: adminA,
+        actor_kind: "authenticated_member",
+        event_type: "data_source.item_deleted",
+        entity_type: "data_source_item",
+        entity_id: createdItem.id,
+        action: "delete_data_source_item",
+        metadata: {
+          data_source_id: created.id,
+          source_key: "approved_vendors",
+          previous_status: "active",
+        },
+      });
+
+      // Repeating delete on an already-inactive item does not emit a duplicate audit event
+      await auditedService.deleteItem({
+        userId: adminA,
+        organizationId: orgA,
+        dataSourceId: created.id,
+        itemId: createdItem.id,
+      });
+      expect(recordedEvents).toHaveLength(5);
+
+      const dump = JSON.stringify(recordedEvents);
+      expect(dump).not.toContain("Initial Confidential Vendor");
+      expect(dump).not.toContain("secret-vendor@example.com");
+      expect(dump).not.toContain("Confidential Beta Partner");
+      expect(dump).not.toContain("private-partner@example.com");
+      expect(dump).not.toContain("Updated Secret Name");
+    });
+
+    it("emits zero audit events on failed validation, unauthorized, or cross-tenant data source operations", async () => {
+      const recordedEvents: RecordAuditEventInput[] = [];
+      const auditWriter: AuditLogWriter = {
+        async recordEvent(input) {
+          recordedEvents.push(input);
+          return `audit-${recordedEvents.length}`;
+        },
+      };
+
+      const baseSource = await service.createDataSource({
+        userId: adminA,
+        organizationId: orgA,
+        name: "Cost Centers",
+        key: "cost_centers",
+        displayFieldKey: "label",
+        valueFieldKey: "code",
+        fields: [
+          { key: "code", label: "Code", field_type: "text", required: true },
+          { key: "label", label: "Label", field_type: "text", required: true },
+        ],
+        items: [{ data: { code: "CC01", label: "Operations" } }],
+      });
+
+      const auditedService = new DataSourceService(
+        dataSourceRepo,
+        membershipRepo,
+        auditWriter,
+      );
+
+      // Employee denied data source creation
+      await expect(
+        auditedService.createDataSource({
+          userId: employeeA,
+          organizationId: orgA,
+          name: "Denied",
+          displayFieldKey: "label",
+          valueFieldKey: "code",
+          fields: [
+            { key: "code", label: "Code", field_type: "text", required: true },
+            { key: "label", label: "Label", field_type: "text", required: true },
+          ],
+        }),
+      ).rejects.toThrow(/Unauthorized/);
+
+      // Duplicate key rejected
+      await expect(
+        auditedService.createDataSource({
+          userId: adminA,
+          organizationId: orgA,
+          name: "Duplicate",
+          key: "cost_centers",
+          displayFieldKey: "label",
+          valueFieldKey: "code",
+          fields: [
+            { key: "code", label: "Code", field_type: "text", required: true },
+            { key: "label", label: "Label", field_type: "text", required: true },
+          ],
+        }),
+      ).rejects.toThrow(/already exists/);
+
+      // Cross-tenant updateDataSource / createItem / updateItem / deleteItem denied
+      await expect(
+        auditedService.updateDataSource({
+          userId: adminB,
+          organizationId: orgB,
+          dataSourceId: baseSource.id,
+          name: "Hijack",
+        }),
+      ).rejects.toThrow("Data source not found.");
+
+      await expect(
+        auditedService.createItem({
+          userId: adminB,
+          organizationId: orgB,
+          dataSourceId: baseSource.id,
+          data: { code: "CC02", label: "Tamper" },
+        }),
+      ).rejects.toThrow("Data source not found.");
+
+      await expect(
+        auditedService.deleteItem({
+          userId: adminA,
+          organizationId: orgA,
+          dataSourceId: baseSource.id,
+          itemId: "nonexistent_item_id",
+        }),
+      ).rejects.toThrow("Data source item not found.");
+
+      // Duplicate item value rejected
+      await expect(
+        auditedService.createItem({
+          userId: adminA,
+          organizationId: orgA,
+          dataSourceId: baseSource.id,
+          data: { code: "CC01", label: "Duplicate Code" },
+        }),
+      ).rejects.toThrow(/already exists/);
+
+      expect(recordedEvents).toHaveLength(0);
     });
   });
 });

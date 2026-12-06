@@ -120,4 +120,48 @@ describe("Phase 8 Import / Export / CSV API Routes", () => {
     expect(res.headers.get("content-disposition")).toContain("expense_submissions.csv");
     expect(await res.text()).toContain("REF-001,approved");
   });
+
+  it("GET /api/forms/[formId]/submissions/export.csv returns sanitized 503 when audit logging fails", async () => {
+    mockSubmissionService.exportSubmissionsCsv.mockRejectedValue(
+      new Error(
+        "AUDIT_LOG_FAILED: Failed to record audit event (submission.exported_csv): postgres trigger internal detail",
+      ),
+    );
+
+    const res = await GET_EXPORT_CSV(
+      new NextRequest(
+        "http://localhost/api/forms/form-1/submissions/export.csv?organizationId=org-1",
+      ),
+      { params: Promise.resolve({ formId: "form-1" }) },
+    );
+
+    expect(res.status).toBe(503);
+    const body = await res.json();
+    expect(body.code).toBe("AUDIT_LOG_UNAVAILABLE");
+    expect(body.error).toBe(
+      "Unable to complete operation because audit logging is temporarily unavailable. Please try again.",
+    );
+    expect(body.error).not.toContain("postgres trigger");
+    expect(body.error).not.toContain("AUDIT_LOG_FAILED");
+  });
+
+  it("GET /api/forms/[formId]/submissions/export.csv returns sanitized 503 even for raw audit writer errors matching DB keywords", async () => {
+    mockSubmissionService.exportSubmissionsCsv.mockRejectedValue(
+      new Error(
+        "Failed to record audit event (submission.exported_csv): Target organization not found",
+      ),
+    );
+
+    const res = await GET_EXPORT_CSV(
+      new NextRequest(
+        "http://localhost/api/forms/form-1/submissions/export.csv?organizationId=org-1",
+      ),
+      { params: Promise.resolve({ formId: "form-1" }) },
+    );
+
+    expect(res.status).toBe(503);
+    const body = await res.json();
+    expect(body.code).toBe("AUDIT_LOG_UNAVAILABLE");
+    expect(body.error).not.toContain("Target organization not found");
+  });
 });

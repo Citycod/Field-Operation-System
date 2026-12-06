@@ -148,5 +148,98 @@ describe("public form API routes", () => {
 
     expect(lastStatus).toBe(429);
   });
+
+  it("POST /api/public/forms/[slugOrId]/submissions returns sanitized 500 on atomic RPC audit rollback and maps RPC access guards", async () => {
+    submissionService.submitPublicForm.mockRejectedValueOnce(
+      new Error("AUDIT_LOG_IMMUTABLE: Audit failure rolled back submission"),
+    );
+
+    const response = await POST_PUBLIC_SUBMISSION(
+      new NextRequest("http://localhost/api/public/forms/equipment-inspect-hq/submissions", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.77" },
+        body: JSON.stringify({ fields: { inspector_name: "Jane" } }),
+      }),
+      { params: Promise.resolve({ slugOrId: "equipment-inspect-hq" }) },
+    );
+
+    expect(response.status).toBe(500);
+    const body = await response.json();
+    expect(body.error).toBe("Unable to record submission. Please try again.");
+    expect(body.error).not.toContain("AUDIT_LOG_IMMUTABLE");
+
+    submissionService.submitPublicForm.mockRejectedValueOnce(
+      new Error("PUBLIC_FORM_EXPIRED: This public form link has expired."),
+    );
+    const expiredRes = await POST_PUBLIC_SUBMISSION(
+      new NextRequest("http://localhost/api/public/forms/equipment-inspect-hq/submissions", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.78" },
+        body: JSON.stringify({ fields: { inspector_name: "Jane" } }),
+      }),
+      { params: Promise.resolve({ slugOrId: "equipment-inspect-hq" }) },
+    );
+    expect(expiredRes.status).toBe(403);
+
+    submissionService.submitPublicForm.mockRejectedValueOnce(
+      new Error("ORGANIZATION_INACTIVE: Target organization not found or unavailable."),
+    );
+    const inactiveOrgRes = await POST_PUBLIC_SUBMISSION(
+      new NextRequest("http://localhost/api/public/forms/equipment-inspect-hq/submissions", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.79" },
+        body: JSON.stringify({ fields: { inspector_name: "Jane" } }),
+      }),
+      { params: Promise.resolve({ slugOrId: "equipment-inspect-hq" }) },
+    );
+    expect(inactiveOrgRes.status).toBe(404);
+  });
+
+  it("POST /api/public/forms/[slugOrId]/submissions forwards Idempotency-Key header and maps malformed key to 400", async () => {
+    submissionService.submitPublicForm.mockResolvedValueOnce({
+      submissionId: "sub_idem_1",
+      referenceNumber: "EQP-00009",
+      status: "submitted",
+      successTitle: "Thank You",
+      successMessage: "Recorded.",
+    });
+
+    const response = await POST_PUBLIC_SUBMISSION(
+      new NextRequest("http://localhost/api/public/forms/equipment-inspect-hq/submissions", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "idempotency-key": "client-attempt-uuid-1234",
+          "x-forwarded-for": "198.51.100.80",
+        },
+        body: JSON.stringify({ fields: { inspector_name: "Jane" } }),
+      }),
+      { params: Promise.resolve({ slugOrId: "equipment-inspect-hq" }) },
+    );
+
+    expect(response.status).toBe(201);
+    expect(submissionService.submitPublicForm).toHaveBeenCalledWith(
+      "equipment-inspect-hq",
+      { fields: { inspector_name: "Jane" } },
+      { idempotencyKey: "client-attempt-uuid-1234" },
+    );
+
+    submissionService.submitPublicForm.mockRejectedValueOnce(
+      new Error("Invalid Idempotency-Key format. Expected 8-128 safe characters."),
+    );
+    const badKeyRes = await POST_PUBLIC_SUBMISSION(
+      new NextRequest("http://localhost/api/public/forms/equipment-inspect-hq/submissions", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "idempotency-key": "x",
+          "x-forwarded-for": "198.51.100.81",
+        },
+        body: JSON.stringify({ fields: { inspector_name: "Jane" } }),
+      }),
+      { params: Promise.resolve({ slugOrId: "equipment-inspect-hq" }) },
+    );
+    expect(badKeyRes.status).toBe(400);
+  });
 });
 

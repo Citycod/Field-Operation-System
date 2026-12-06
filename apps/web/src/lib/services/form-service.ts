@@ -1,10 +1,12 @@
 import { FormRepository, FormEntity, FormVersionEntity } from '../repositories/form-repository';
 import { MembershipRepository } from '../repositories/membership-repository';
 import { SubmissionRepository } from '../repositories/submission-repository';
+import type { AuditLogWriter } from '../repositories/audit-log-repository';
 import {
   validateDraftSchema,
   validatePublishableSchema,
   workflowHasUserAssignees,
+  normalizeWorkflowDefinition,
   FormSchemaV1,
   generateUniqueFieldKey,
 } from '@field/form-engine';
@@ -33,7 +35,30 @@ export class FormService {
     private formRepository: FormRepository,
     private membershipRepository: MembershipRepository,
     private submissionRepository?: SubmissionRepository,
+    private auditLogWriter?: AuditLogWriter,
   ) {}
+
+  private async recordAudit(params: {
+    organizationId: string;
+    userId: string;
+    eventType: string;
+    entityType: string;
+    entityId: string;
+    action: string;
+    metadata?: Record<string, unknown>;
+  }): Promise<void> {
+    if (!this.auditLogWriter) return;
+    await this.auditLogWriter.recordEvent({
+      organization_id: params.organizationId,
+      actor_id: params.userId,
+      actor_kind: 'authenticated_member',
+      event_type: params.eventType,
+      entity_type: params.entityType,
+      entity_id: params.entityId,
+      action: params.action,
+      metadata: params.metadata,
+    });
+  }
 
   private async checkMembership(userId: string, organizationId: string): Promise<OrganizationMembership> {
     const membership = await this.membershipRepository.findUserMembershipInOrg(userId, organizationId);
@@ -323,12 +348,37 @@ export class FormService {
       }
     }
 
-    return this.formRepository.setFormPublicAccess({
+    const previousIsPublic = Boolean(auth.form.is_public);
+    const previousPublicSlug = auth.form.public_slug ?? null;
+
+    const updated = await this.formRepository.setFormPublicAccess({
       formId: params.formId,
       organizationId: params.organizationId,
       isPublic: params.isPublic,
       publicSlug: normalizedSlug,
     });
+
+    const changed =
+      previousIsPublic !== Boolean(updated.is_public) ||
+      previousPublicSlug !== (updated.public_slug ?? null);
+
+    if (changed) {
+      await this.recordAudit({
+        organizationId: updated.organization_id,
+        userId: params.userId,
+        eventType: 'form.public_access_updated',
+        entityType: 'form',
+        entityId: updated.id,
+        action: 'set_public_access',
+        metadata: {
+          is_public: Boolean(updated.is_public),
+          has_public_slug: Boolean(updated.public_slug),
+          public_slug: updated.public_slug ?? null,
+        },
+      });
+    }
+
+    return updated;
   }
 
   async createForm(params: {
@@ -377,7 +427,7 @@ export class FormService {
       throw new Error(`Initial schema structure invalid: ${JSON.stringify(draftValidation.errors)}`);
     }
 
-    return this.formRepository.createForm({
+    const created = await this.formRepository.createForm({
       organizationId: params.organizationId,
       key: params.key,
       title: params.title,
@@ -385,6 +435,22 @@ export class FormService {
       createdBy: params.userId,
       initialSchema,
     });
+
+    await this.recordAudit({
+      organizationId: created.form.organization_id,
+      userId: params.userId,
+      eventType: 'form.created',
+      entityType: 'form',
+      entityId: created.form.id,
+      action: 'create_form',
+      metadata: {
+        form_key: created.form.key,
+        version_id: created.version.id,
+        version_number: created.version.version_number,
+      },
+    });
+
+    return created;
   }
 
   async saveDraft(params: {
@@ -601,13 +667,32 @@ export class FormService {
       throw new Error(`Draft schema validation failed: ${JSON.stringify(draftValidation.errors)}`);
     }
 
-    return this.formRepository.saveDraft({
+    const saved = await this.formRepository.saveDraft({
       versionId: params.versionId,
       formId: params.formId,
       organizationId: params.organizationId,
       schema: params.schema,
       changeNote: params.changeNote,
     });
+
+    await this.recordAudit({
+      organizationId: saved.organization_id,
+      userId: params.userId,
+      eventType: 'form.draft_saved',
+      entityType: 'form_version',
+      entityId: saved.id,
+      action: 'save_draft',
+      metadata: {
+        form_id: saved.form_id,
+        version_number: saved.version_number,
+        tab_count: Array.isArray(params.schema?.tabs) ? params.schema.tabs.length : 0,
+        rule_count: Array.isArray(params.schema?.rules) ? params.schema.rules.length : 0,
+        workflow_enabled: Boolean(normalizeWorkflowDefinition(params.schema?.workflow)?.enabled),
+        has_change_note: Boolean(params.changeNote?.trim()),
+      },
+    });
+
+    return saved;
   }
 
   async publishForm(params: {
@@ -687,11 +772,25 @@ export class FormService {
       /^[a-z0-9][a-z0-9-_]{2,60}$/.test(customSlug) &&
       auth.form.public_slug !== customSlug
     ) {
-      await this.formRepository.setFormPublicAccess({
+      const updatedForm = await this.formRepository.setFormPublicAccess({
         formId: params.formId,
         organizationId: params.organizationId,
         isPublic: Boolean(auth.form.is_public),
         publicSlug: customSlug,
+      });
+
+      await this.recordAudit({
+        organizationId: updatedForm.organization_id,
+        userId: params.userId,
+        eventType: 'form.public_access_updated',
+        entityType: 'form',
+        entityId: updatedForm.id,
+        action: 'sync_public_slug_on_publish',
+        metadata: {
+          is_public: Boolean(updatedForm.is_public),
+          has_public_slug: Boolean(updatedForm.public_slug),
+          public_slug: updatedForm.public_slug ?? null,
+        },
       });
     }
   }
@@ -721,7 +820,22 @@ export class FormService {
       formId: params.formId,
       action: 'manage_form',
     });
-    return this.formRepository.createDraftFromPublished(params);
+    const draft = await this.formRepository.createDraftFromPublished(params);
+
+    await this.recordAudit({
+      organizationId: draft.organization_id,
+      userId: params.userId,
+      eventType: 'form.draft_created',
+      entityType: 'form_version',
+      entityId: draft.id,
+      action: 'create_draft_from_published',
+      metadata: {
+        form_id: draft.form_id,
+        version_number: draft.version_number,
+      },
+    });
+
+    return draft;
   }
 
   async exportFormVersion(params: {
@@ -764,17 +878,34 @@ export class FormService {
     const safeKey =
       (auth.form.key || 'form').replace(/[^a-zA-Z0-9_-]+/g, '_') || 'form';
 
+    const envelope = buildFormExportEnvelope({
+      formKey: auth.form.key,
+      formTitle: auth.form.title,
+      formDescription: auth.form.description,
+      versionNumber: version.version_number,
+      schemaVersion: version.schema_version,
+      status: version.status,
+      schema: version.schema_jsonb,
+    });
+
+    await this.recordAudit({
+      organizationId: version.organization_id,
+      userId: params.userId,
+      eventType: 'form.exported',
+      entityType: 'form_version',
+      entityId: version.id,
+      action: 'export_form_version',
+      metadata: {
+        form_id: auth.form.id,
+        form_key: auth.form.key,
+        version_number: version.version_number,
+        version_status: version.status,
+      },
+    });
+
     return {
       fileName: `${safeKey}_v${version.version_number}.form.json`,
-      envelope: buildFormExportEnvelope({
-        formKey: auth.form.key,
-        formTitle: auth.form.title,
-        formDescription: auth.form.description,
-        versionNumber: version.version_number,
-        schemaVersion: version.schema_version,
-        status: version.status,
-        schema: version.schema_jsonb,
-      }),
+      envelope,
     };
   }
 
@@ -840,6 +971,23 @@ export class FormService {
       organizationId: params.organizationId,
       schema: draftSchema,
       changeNote: 'Imported form definition (Draft v1)',
+    });
+
+    await this.recordAudit({
+      organizationId: created.form.organization_id,
+      userId: params.userId,
+      eventType: 'form.imported',
+      entityType: 'form',
+      entityId: created.form.id,
+      action: 'import_form',
+      metadata: {
+        form_key: created.form.key,
+        version_id: savedVersion.id,
+        version_number: savedVersion.version_number,
+        tab_count: Array.isArray(draftSchema.tabs) ? draftSchema.tabs.length : 0,
+        rule_count: Array.isArray(draftSchema.rules) ? draftSchema.rules.length : 0,
+        workflow_enabled: Boolean(normalizeWorkflowDefinition(draftSchema.workflow)?.enabled),
+      },
     });
 
     return {

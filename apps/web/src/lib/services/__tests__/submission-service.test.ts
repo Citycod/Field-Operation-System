@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { SubmissionService } from '../submission-service';
 import type {
   FormRepository,
@@ -13,9 +13,11 @@ import type {
   SubmissionFilterParams,
   PaginatedSubmissionsResult,
 } from '../../repositories/submission-repository';
+import type { ApprovalRepository } from '../../repositories/approval-repository';
+import type { AuditLogWriter } from '../../repositories/audit-log-repository';
 import type { MembershipRepository } from '../../repositories/membership-repository';
-import type { OrganizationMembership, PlatformRole } from '@field/types';
-import type { FormSchemaV1 } from '@field/form-engine';
+import type { OrganizationMembership, PlatformRole, RecordAuditEventInput } from '@field/types';
+import { createDefaultFlowWorkflow, type FormSchemaV1 } from '@field/form-engine';
 
 class MockMembershipRepository implements MembershipRepository {
   private memberships = new Map<string, { role_key: PlatformRole; status: 'active' | 'invited' | 'disabled' }>();
@@ -124,7 +126,7 @@ class MockFormRepository implements FormRepository {
 
   async getPublicForm(slugOrId: string): Promise<any> {
     for (const f of this.forms.values()) {
-      if (f.id === slugOrId || f.key === slugOrId) {
+      if (f.id === slugOrId || f.key === slugOrId || f.public_slug === slugOrId) {
         const vers = this.versions.get(f.id) || [];
         const pub = vers.find((v) => v.status === 'published');
         if (pub) return { form: f, publishedVersion: pub };
@@ -1165,6 +1167,1368 @@ describe('Authenticated Submissions Service & Repository Suite', () => {
       const persisted = await submissionRepo.getSubmissionById(submitRes.submissionId, tenantA);
       // Division by zero evaluates to null, not 0 or NaN
       expect((persisted?.data_jsonb.fields as any)['ratio']).toBeNull();
+    });
+  });
+
+  describe('Phase 9 Stage 4 — Atomic Public Submission, Audit Coverage & Rollback', () => {
+    function buildAtomicPublicRepo(options?: {
+      failOn?: 'submission_audit' | 'workflow_audit' | null;
+      inactiveOrgIds?: Set<string>;
+      simulateAsyncCommit?: boolean;
+    }) {
+      const atomicAuditLogs: RecordAuditEventInput[] = [];
+      const approvalInstances: Array<{
+        id: string;
+        organization_id: string;
+        submission_id: string;
+        form_version_id: string;
+        workflow_id: string | null;
+      }> = [];
+      const approvalStages: Array<{
+        id: string;
+        organization_id: string;
+        approval_instance_id: string;
+        step_id: string;
+        stage_name: string;
+      }> = [];
+      // Simulates DB row lock on (organization_id, form_id, idempotency_key) during concurrent RPCs
+      const inFlightLocks = new Map<string, Promise<void>>();
+      const committedByKey = new Map<string, FormSubmissionEntity>();
+      let failOnce = options?.failOn ?? null;
+
+      const repo: SubmissionRepository = {
+        createSubmission: submissionRepo.createSubmission.bind(submissionRepo),
+        getSubmissionById: submissionRepo.getSubmissionById.bind(submissionRepo),
+        getSubmissionDetailRows: submissionRepo.getSubmissionDetailRows.bind(submissionRepo),
+        listSubmissions: submissionRepo.listSubmissions.bind(submissionRepo),
+        async createPublicSubmission(params) {
+          const form = formRepo.forms.get(params.formId);
+          if (!form || form.archived_at || form.status !== 'active' || form.is_public !== true) {
+            throw new Error('FORM_NOT_FOUND: Form not found or unavailable.');
+          }
+          if (options?.inactiveOrgIds?.has(form.organization_id)) {
+            throw new Error('ORGANIZATION_INACTIVE: Target organization not found or unavailable.');
+          }
+          const vers = formRepo.versions.get(form.id) ?? [];
+          const ver = vers.find(
+            (v) =>
+              v.id === params.formVersionId &&
+              v.form_id === form.id &&
+              v.organization_id === form.organization_id &&
+              v.status === 'published' &&
+              form.current_published_version_id === v.id,
+          );
+          if (!ver) {
+            throw new Error('INVALID_FORM_VERSION: Active published form version not found for public submission.');
+          }
+
+          const scopeKey = params.idempotencyKey
+            ? `${form.organization_id}:${form.id}:${params.idempotencyKey}`
+            : null;
+
+          // Wait if a concurrent request is currently holding the index lock on this key
+          while (scopeKey && inFlightLocks.has(scopeKey)) {
+            await inFlightLocks.get(scopeKey);
+          }
+
+          if (scopeKey && committedByKey.has(scopeKey)) {
+            return committedByKey.get(scopeKey)!;
+          }
+
+          let releaseLock!: () => void;
+          if (scopeKey) {
+            inFlightLocks.set(
+              scopeKey,
+              new Promise<void>((resolve) => {
+                releaseLock = resolve;
+              }),
+            );
+          }
+
+          // Snapshot state to model true PostgreSQL transaction rollback
+          const subSnapshot = new Map(submissionRepo.submissions);
+          const detailSnapshot = new Map(submissionRepo.detailRows);
+          const approvalInstLen = approvalInstances.length;
+          const approvalStageLen = approvalStages.length;
+          const auditLen = atomicAuditLogs.length;
+
+          try {
+            if (options?.simulateAsyncCommit) {
+              await new Promise((resolve) => setTimeout(resolve, 10));
+            }
+
+            const sub = await submissionRepo.createSubmission({
+              organizationId: form.organization_id,
+              formId: form.id,
+              formVersionId: ver.id,
+              referenceNumber: params.referenceNumber ?? null,
+              status: params.status,
+              dataJsonb: params.dataJsonb,
+              createdBy: null,
+              submittedBy: null,
+              detailRows: params.detailRows,
+            });
+            sub.idempotency_key = params.idempotencyKey ?? null;
+
+            let approvalId: string | null = null;
+            let stageId: string | null = null;
+            if (params.workflowStart) {
+              approvalId = `inst_atomic_${approvalInstances.length + 1}`;
+              stageId = `stage_atomic_${approvalStages.length + 1}`;
+              approvalInstances.push({
+                id: approvalId,
+                organization_id: form.organization_id,
+                submission_id: sub.id,
+                form_version_id: ver.id,
+                workflow_id: params.workflowStart.workflowId,
+              });
+              approvalStages.push({
+                id: stageId,
+                organization_id: form.organization_id,
+                approval_instance_id: approvalId,
+                step_id: params.workflowStart.stepId,
+                stage_name: params.workflowStart.stageName,
+              });
+            }
+
+            if (failOnce === 'submission_audit') {
+              failOnce = null;
+              throw new Error('AUDIT_LOG_ERROR: Failed during submission.public_submitted');
+            }
+
+            atomicAuditLogs.push({
+              organization_id: form.organization_id,
+              actor_id: null,
+              actor_kind: 'public_anonymous',
+              event_type: 'submission.public_submitted',
+              entity_type: 'form_submission',
+              entity_id: sub.id,
+              action: 'submit_public_form',
+              metadata: {
+                form_id: form.id,
+                form_version_id: ver.id,
+                status: sub.status,
+                has_reference_number: Boolean(
+                  params.referenceNumber && params.referenceNumber.trim().length > 0,
+                ),
+                detail_row_count: params.detailRows?.length ?? 0,
+                approval_instance_id: approvalId,
+              },
+            });
+
+            if (params.workflowStart && approvalId && stageId) {
+              if (failOnce === 'workflow_audit') {
+                failOnce = null;
+                throw new Error('AUDIT_LOG_ERROR: Failed during workflow.started');
+              }
+
+              atomicAuditLogs.push({
+                organization_id: form.organization_id,
+                actor_id: null,
+                actor_kind: 'public_anonymous',
+                event_type: 'workflow.started',
+                entity_type: 'approval_instance',
+                entity_id: approvalId,
+                action: 'start_workflow',
+                metadata: {
+                  submission_id: sub.id,
+                  form_id: form.id,
+                  form_version_id: ver.id,
+                  workflow_id: params.workflowStart.workflowId,
+                  cycle_number: 1,
+                  stage_instance_id: stageId,
+                  step_id: params.workflowStart.stepId,
+                  stage_name: params.workflowStart.stageName,
+                  assignee_index: params.workflowStart.assigneeIndex,
+                  assigned_approver_id: params.workflowStart.assignedApproverId,
+                  assigned_role_key: params.workflowStart.assignedRoleKey,
+                },
+              });
+            }
+
+            if (scopeKey) {
+              committedByKey.set(scopeKey, sub);
+            }
+            return sub;
+          } catch (err) {
+            submissionRepo.submissions = subSnapshot;
+            submissionRepo.detailRows = detailSnapshot;
+            approvalInstances.length = approvalInstLen;
+            approvalStages.length = approvalStageLen;
+            atomicAuditLogs.length = auditLen;
+            throw err;
+          } finally {
+            if (scopeKey) {
+              inFlightLocks.delete(scopeKey);
+              releaseLock();
+            }
+          }
+        },
+      };
+
+      return {
+        repo,
+        atomicAuditLogs,
+        approvalInstances,
+        approvalStages,
+      };
+    }
+
+    it('records public_anonymous submission.public_submitted atomically without workflow and does not duplicate via TypeScript writer', async () => {
+      const tsWriterCalls: RecordAuditEventInput[] = [];
+      const auditWriter: AuditLogWriter = {
+        async recordEvent(input) {
+          tsWriterCalls.push(input);
+          return `ts-audit-${tsWriterCalls.length}`;
+        },
+      };
+
+      const { repo: atomicRepo, atomicAuditLogs } = buildAtomicPublicRepo();
+      const auditedService = new SubmissionService(
+        formRepo,
+        atomicRepo,
+        membershipRepo,
+        undefined,
+        auditWriter,
+      );
+
+      const publicFormId = 'form_public_audit_1';
+      const publicVerId = 'ver_public_audit_1';
+      const publicSchema: FormSchemaV1 = {
+        schemaVersion: 1,
+        form: { id: publicFormId, key: 'visitor_checkin', title: 'Visitor Check-In', schemaVersion: 1 },
+        header: {
+          columns: 2,
+          sections: [
+            {
+              id: 'sec_1',
+              key: 'sec_1',
+              title: 'Visitor Details',
+              order: 0,
+              fields: [
+                { id: 'f_name', key: 'visitor_name', label: 'Visitor Name', type: 'text', order: 0, required: true },
+              ],
+            },
+          ],
+        },
+        tabs: [
+          {
+            id: 'tab_notes',
+            key: 'notes',
+            title: 'Notes',
+            type: 'notes',
+            order: 0,
+            appendOnly: true,
+            showAuthor: true,
+            showTimestamp: true,
+            allowAttachments: false,
+            defaultVisibility: 'internal',
+          },
+        ],
+        rules: [],
+        workflow: null,
+        listView: { columns: [] },
+        permissions: {},
+        settings: {
+          referenceNumber: { enabled: true, prefix: 'VIS-', sequenceLength: 4 },
+          publicAccess: { enabled: true, allowAnonymousSubmissions: true },
+        },
+      };
+
+      formRepo.forms.set(publicFormId, {
+        id: publicFormId,
+        organization_id: tenantA,
+        key: 'visitor_checkin',
+        title: 'Visitor Check-In',
+        description: null,
+        status: 'active',
+        is_public: true,
+        public_slug: 'visitor-checkin',
+        created_by: adminUser,
+        current_draft_version_id: null,
+        current_published_version_id: publicVerId,
+        archived_at: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      formRepo.versions.set(publicFormId, [
+        {
+          id: publicVerId,
+          form_id: publicFormId,
+          organization_id: tenantA,
+          version_number: 1,
+          status: 'published',
+          schema_version: 1,
+          schema_jsonb: publicSchema,
+          change_note: null,
+          created_by: adminUser,
+          published_at: new Date().toISOString(),
+          published_by: adminUser,
+          created_at: new Date().toISOString(),
+        },
+      ]);
+
+      const res = await auditedService.submitPublicForm('visitor-checkin', {
+        fields: { visitor_name: 'Secret External Visitor Name' },
+        notes: [{ text: 'Sensitive private visitor check-in note' }],
+      });
+
+      expect(res.status).toBe('submitted');
+      expect(tsWriterCalls).toHaveLength(0);
+      expect(atomicAuditLogs).toHaveLength(1);
+      expect(atomicAuditLogs[0]).toEqual({
+        organization_id: tenantA,
+        actor_id: null,
+        actor_kind: 'public_anonymous',
+        event_type: 'submission.public_submitted',
+        entity_type: 'form_submission',
+        entity_id: res.submissionId,
+        action: 'submit_public_form',
+        metadata: {
+          form_id: publicFormId,
+          form_version_id: publicVerId,
+          status: 'submitted',
+          has_reference_number: true,
+          detail_row_count: 0,
+          approval_instance_id: null,
+        },
+      });
+
+      const serialized = JSON.stringify(atomicAuditLogs[0].metadata);
+      expect(serialized).not.toContain('Secret External Visitor Name');
+      expect(serialized).not.toContain('Sensitive private visitor check-in note');
+      expect(serialized).not.toContain(res.referenceNumber ?? 'VIS-');
+    });
+
+    it('records both submission.public_submitted and workflow.started atomically when public form triggers workflow', async () => {
+      const tsWriterCalls: RecordAuditEventInput[] = [];
+      const auditWriter: AuditLogWriter = {
+        async recordEvent(input) {
+          tsWriterCalls.push(input);
+          return `ts-audit-${tsWriterCalls.length}`;
+        },
+      };
+
+      const { repo: atomicRepo, atomicAuditLogs, approvalInstances, approvalStages } =
+        buildAtomicPublicRepo();
+      const stubApprovalRepo: ApprovalRepository = {
+        createApprovalInstanceWithInitialStage: vi.fn(),
+        getSubmissionApprovalHistory: vi.fn(),
+        getStageInstanceContext: vi.fn(),
+        listPendingTasksForUser: vi.fn(),
+        hasAssignedStageForSubmission: vi.fn(),
+        decideApprovalStage: vi.fn(),
+      };
+
+      const auditedPublicService = new SubmissionService(
+        formRepo,
+        atomicRepo,
+        undefined,
+        stubApprovalRepo,
+        auditWriter,
+      );
+
+      const wfPublicFormId = 'form_public_wf_1';
+      const wfPublicVerId = 'ver_public_wf_1';
+      const defaultWorkflow = createDefaultFlowWorkflow('Contractor Security Approval');
+      const firstApprovalStep = defaultWorkflow.steps.find((s) => s.type === 'approval');
+      if (!firstApprovalStep || firstApprovalStep.type !== 'approval') {
+        throw new Error('Expected default approval step');
+      }
+      firstApprovalStep.name = 'Security Gate';
+      firstApprovalStep.assignees = [{ type: 'role', value: 'manager' }];
+
+      const wfSchema: FormSchemaV1 = {
+        schemaVersion: 1,
+        form: { id: wfPublicFormId, key: 'contractor_pass', title: 'Contractor Pass', schemaVersion: 1 },
+        header: {
+          columns: 1,
+          sections: [
+            {
+              id: 'sec_1',
+              key: 'sec_1',
+              title: 'Info',
+              order: 0,
+              fields: [
+                { id: 'f_co', key: 'company', label: 'Company', type: 'text', order: 0, required: true },
+              ],
+            },
+          ],
+        },
+        tabs: [
+          {
+            id: 'tab_items',
+            key: 'items',
+            title: 'Items',
+            type: 'details',
+            order: 0,
+            configuration: {
+              columns: [{ id: 'col_1', key: 'item', label: 'Item', type: 'text', order: 0, required: true }],
+              minRows: 0,
+            },
+          },
+        ],
+        rules: [],
+        workflow: defaultWorkflow,
+        listView: { columns: [] },
+        permissions: {},
+        settings: {
+          publicAccess: { enabled: true, allowAnonymousSubmissions: true },
+        },
+      };
+
+      formRepo.forms.set(wfPublicFormId, {
+        id: wfPublicFormId,
+        organization_id: tenantA,
+        key: 'contractor_pass',
+        title: 'Contractor Pass',
+        description: null,
+        status: 'active',
+        is_public: true,
+        public_slug: 'contractor-pass',
+        created_by: adminUser,
+        current_draft_version_id: null,
+        current_published_version_id: wfPublicVerId,
+        archived_at: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      formRepo.versions.set(wfPublicFormId, [
+        {
+          id: wfPublicVerId,
+          form_id: wfPublicFormId,
+          organization_id: tenantA,
+          version_number: 1,
+          status: 'published',
+          schema_version: 1,
+          schema_jsonb: wfSchema,
+          change_note: null,
+          created_by: adminUser,
+          published_at: new Date().toISOString(),
+          published_by: adminUser,
+          created_at: new Date().toISOString(),
+        },
+      ]);
+
+      const res = await auditedPublicService.submitPublicForm('contractor-pass', {
+        fields: { company: 'Acme Builders' },
+        details: {
+          tab_items: [{ id: 'r1', values: { item: 'Confidential Tool Kit' } }],
+        },
+      });
+
+      expect(res.status).toBe('pending_approval');
+      // Atomic RPC inserts audit rows and approval records directly; TS writer must not duplicate
+      expect(tsWriterCalls).toHaveLength(0);
+      expect(stubApprovalRepo.createApprovalInstanceWithInitialStage).not.toHaveBeenCalled();
+      expect(approvalInstances).toHaveLength(1);
+      expect(approvalStages).toHaveLength(1);
+      expect(atomicAuditLogs).toHaveLength(2);
+      expect(atomicAuditLogs[0]).toEqual({
+        organization_id: tenantA,
+        actor_id: null,
+        actor_kind: 'public_anonymous',
+        event_type: 'submission.public_submitted',
+        entity_type: 'form_submission',
+        entity_id: res.submissionId,
+        action: 'submit_public_form',
+        metadata: {
+          form_id: wfPublicFormId,
+          form_version_id: wfPublicVerId,
+          status: 'pending_approval',
+          has_reference_number: false,
+          detail_row_count: 1,
+          approval_instance_id: 'inst_atomic_1',
+        },
+      });
+      expect(atomicAuditLogs[1]).toEqual({
+        organization_id: tenantA,
+        actor_id: null,
+        actor_kind: 'public_anonymous',
+        event_type: 'workflow.started',
+        entity_type: 'approval_instance',
+        entity_id: 'inst_atomic_1',
+        action: 'start_workflow',
+        metadata: {
+          submission_id: res.submissionId,
+          form_id: wfPublicFormId,
+          form_version_id: wfPublicVerId,
+          workflow_id: defaultWorkflow.id,
+          cycle_number: 1,
+          stage_instance_id: 'stage_atomic_1',
+          step_id: firstApprovalStep.id,
+          stage_name: 'Security Gate',
+          assignee_index: 0,
+          assigned_approver_id: null,
+          assigned_role_key: 'manager',
+        },
+      });
+
+      const metaDump = JSON.stringify(atomicAuditLogs);
+      expect(metaDump).not.toContain('Acme Builders');
+      expect(metaDump).not.toContain('Confidential Tool Kit');
+    });
+
+    it('emits zero records or audit events when public submission fails validation, inactive org, or cross-tenant access', async () => {
+      const { repo: atomicRepo, atomicAuditLogs, approvalInstances } = buildAtomicPublicRepo({
+        inactiveOrgIds: new Set([tenantB]),
+      });
+
+      const auditedPublicService = new SubmissionService(
+        formRepo,
+        atomicRepo,
+        undefined,
+        undefined,
+        undefined,
+      );
+
+      // Private form rejected
+      await expect(
+        auditedPublicService.submitPublicForm(formEquipmentId, { fields: { serial: 'SN-1' } }),
+      ).rejects.toThrow(/Form not found or unavailable|private/);
+
+      // Inactive org rejected in RPC even if form row existed
+      const orgBFormId = 'form_org_b_inactive';
+      formRepo.forms.set(orgBFormId, {
+        id: orgBFormId,
+        organization_id: tenantB,
+        key: 'org_b_pub',
+        title: 'Org B Pub',
+        description: null,
+        status: 'active',
+        is_public: true,
+        public_slug: 'org-b-pub',
+        created_by: adminUser,
+        current_draft_version_id: null,
+        current_published_version_id: 'ver_org_b_1',
+        archived_at: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      formRepo.versions.set(orgBFormId, [
+        {
+          id: 'ver_org_b_1',
+          form_id: orgBFormId,
+          organization_id: tenantB,
+          version_number: 1,
+          status: 'published',
+          schema_version: 1,
+          schema_jsonb: {
+            schemaVersion: 1,
+            form: { id: orgBFormId, key: 'org_b_pub', title: 'Org B Pub', schemaVersion: 1 },
+            header: { columns: 1, sections: [] },
+            tabs: [],
+            rules: [],
+            workflow: null,
+            listView: { columns: [] },
+            permissions: {},
+            settings: { publicAccess: { enabled: true, allowAnonymousSubmissions: true } },
+          },
+          change_note: null,
+          created_by: adminUser,
+          published_at: new Date().toISOString(),
+          published_by: adminUser,
+          created_at: new Date().toISOString(),
+        },
+      ]);
+
+      await expect(
+        auditedPublicService.submitPublicForm('org-b-pub', { fields: {} }),
+      ).rejects.toThrow('ORGANIZATION_INACTIVE');
+
+      // Cross-tenant version mismatch rejected cleanly
+      const mismatchedVersionFormId = 'form_mismatch_ver';
+      formRepo.forms.set(mismatchedVersionFormId, {
+        id: mismatchedVersionFormId,
+        organization_id: tenantA,
+        key: 'mismatch_ver',
+        title: 'Mismatch Ver',
+        description: null,
+        status: 'active',
+        is_public: true,
+        public_slug: 'mismatch-ver',
+        created_by: adminUser,
+        current_draft_version_id: null,
+        current_published_version_id: 'ver_other_tenant',
+        archived_at: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      formRepo.versions.set(mismatchedVersionFormId, [
+        {
+          id: 'ver_other_tenant',
+          form_id: mismatchedVersionFormId,
+          organization_id: tenantB, // Cross-tenant mismatch!
+          version_number: 1,
+          status: 'published',
+          schema_version: 1,
+          schema_jsonb: {
+            schemaVersion: 1,
+            form: { id: mismatchedVersionFormId, key: 'mismatch_ver', title: 'Mismatch Ver', schemaVersion: 1 },
+            header: { columns: 1, sections: [] },
+            tabs: [],
+            rules: [],
+            workflow: null,
+            listView: { columns: [] },
+            permissions: {},
+            settings: { publicAccess: { enabled: true, allowAnonymousSubmissions: true } },
+          },
+          change_note: null,
+          created_by: adminUser,
+          published_at: new Date().toISOString(),
+          published_by: adminUser,
+          created_at: new Date().toISOString(),
+        },
+      ]);
+      await expect(
+        auditedPublicService.submitPublicForm('mismatch-ver', { fields: {} }),
+      ).rejects.toThrow('INVALID_FORM_VERSION');
+
+      expect(atomicAuditLogs).toHaveLength(0);
+      expect(approvalInstances).toHaveLength(0);
+      expect(
+        (await submissionRepo.listSubmissions({ organizationId: tenantB, formId: orgBFormId })).totalCount,
+      ).toBe(0);
+    });
+
+    it('does not duplicate RPC-exclusive events during authenticated submissions or resubmissions', async () => {
+      const recordedEvents: RecordAuditEventInput[] = [];
+      const auditWriter: AuditLogWriter = {
+        async recordEvent(input) {
+          recordedEvents.push(input);
+          return `audit-${recordedEvents.length}`;
+        },
+      };
+
+      const rpcAwareRepo: SubmissionRepository = {
+        createSubmission: submissionRepo.createSubmission.bind(submissionRepo),
+        getSubmissionById: submissionRepo.getSubmissionById.bind(submissionRepo),
+        getSubmissionDetailRows: submissionRepo.getSubmissionDetailRows.bind(submissionRepo),
+        listSubmissions: submissionRepo.listSubmissions.bind(submissionRepo),
+        async createAuthenticatedSubmission(p) {
+          return submissionRepo.createSubmission({
+            organizationId: p.organizationId,
+            formId: p.formId,
+            formVersionId: p.formVersionId,
+            referenceNumber: p.referenceNumber,
+            status: p.status,
+            dataJsonb: p.dataJsonb,
+            createdBy: employeeUser,
+            submittedBy: employeeUser,
+            detailRows: p.detailRows,
+          });
+        },
+        async resubmitReturnedSubmission(p) {
+          const existing = await submissionRepo.getSubmissionById(p.submissionId, p.organizationId);
+          if (!existing) throw new Error('Not found');
+          existing.status = p.status;
+          existing.data_jsonb = p.dataJsonb;
+          return existing;
+        },
+      };
+
+      const auditedService = new SubmissionService(
+        formRepo,
+        rpcAwareRepo,
+        membershipRepo,
+        undefined,
+        auditWriter,
+      );
+
+      const submitRes = await auditedService.submitAuthenticatedForm({
+        userId: employeeUser,
+        organizationId: tenantA,
+        formId: formEquipmentId,
+        payload: {
+          fields: { equipment_name: 'Generator X', rating: 4 },
+        },
+      });
+      submitRes.submission.status = 'returned';
+
+      await auditedService.resubmitSubmission({
+        userId: employeeUser,
+        organizationId: tenantA,
+        submissionId: submitRes.submission.id,
+        payload: {
+          fields: { equipment_name: 'Generator X', rating: 5 },
+        },
+      });
+
+      expect(recordedEvents).toHaveLength(0);
+    });
+
+    it('records submission.exported_csv on successful CSV exports with safe metadata and omits events on denied/cross-tenant exports', async () => {
+      await submissionRepo.createSubmission({
+        organizationId: tenantA,
+        formId: formEquipmentId,
+        formVersionId: formVersionEquipmentV2,
+        referenceNumber: 'EQ-SECRET-QUERY-001',
+        status: 'submitted',
+        dataJsonb: { fields: { equipment_name: 'Generator A', rating: 5 } },
+        createdBy: employeeUser,
+        submittedBy: employeeUser,
+      });
+      await submissionRepo.createSubmission({
+        organizationId: tenantA,
+        formId: formEquipmentId,
+        formVersionId: formVersionEquipmentV2,
+        referenceNumber: 'EQ-ADMIN-002',
+        status: 'submitted',
+        dataJsonb: { fields: { equipment_name: 'Compressor B', rating: 3 } },
+        createdBy: adminUser,
+        submittedBy: adminUser,
+      });
+
+      const recordedEvents: RecordAuditEventInput[] = [];
+      const auditWriter: AuditLogWriter = {
+        async recordEvent(input) {
+          recordedEvents.push(input);
+          return `audit-${recordedEvents.length}`;
+        },
+      };
+
+      const auditedService = new SubmissionService(
+        formRepo,
+        submissionRepo,
+        membershipRepo,
+        undefined,
+        auditWriter,
+      );
+
+      // Admin exports filtered equipment inspection submissions without logging query text or CSV contents
+      const adminExport = await auditedService.exportSubmissionsCsv({
+        userId: adminUser,
+        organizationId: tenantA,
+        formId: formEquipmentId,
+        status: 'submitted',
+        referenceNumber: 'EQ-SECRET-QUERY',
+      });
+      expect(adminExport.rowCount).toBe(1);
+
+      expect(recordedEvents).toHaveLength(1);
+      expect(recordedEvents[0]).toEqual({
+        organization_id: tenantA,
+        actor_id: adminUser,
+        actor_kind: 'authenticated_member',
+        event_type: 'submission.exported_csv',
+        entity_type: 'form',
+        entity_id: formEquipmentId,
+        action: 'export_submissions_csv',
+        metadata: {
+          form_id: formEquipmentId,
+          form_key: 'equipment_inspection',
+          row_count: adminExport.rowCount,
+          scope: 'all',
+          has_status_filter: true,
+          has_reference_filter: true,
+          has_date_filter: false,
+        },
+      });
+
+      const serializedAdminMeta = JSON.stringify(recordedEvents[0].metadata);
+      expect(serializedAdminMeta).not.toContain('EQ-SECRET-QUERY');
+      expect(serializedAdminMeta).not.toContain('csv');
+      expect(serializedAdminMeta).not.toContain('serial_number');
+
+      // Employee with readOwn exports own scope
+      const empExport = await auditedService.exportSubmissionsCsv({
+        userId: employeeUser,
+        organizationId: tenantA,
+        formId: formEquipmentId,
+      });
+      expect(recordedEvents).toHaveLength(2);
+      expect(recordedEvents[1]).toEqual({
+        organization_id: tenantA,
+        actor_id: employeeUser,
+        actor_kind: 'authenticated_member',
+        event_type: 'submission.exported_csv',
+        entity_type: 'form',
+        entity_id: formEquipmentId,
+        action: 'export_submissions_csv',
+        metadata: {
+          form_id: formEquipmentId,
+          form_key: 'equipment_inspection',
+          row_count: empExport.rowCount,
+          scope: 'own',
+          has_status_filter: false,
+          has_reference_filter: false,
+          has_date_filter: false,
+        },
+      });
+
+      recordedEvents.length = 0;
+
+      // Cross-tenant export denied -> zero audit events
+      await expect(
+        auditedService.exportSubmissionsCsv({
+          userId: adminUser,
+          organizationId: tenantB,
+          formId: formEquipmentId,
+        }),
+      ).rejects.toThrow(/Form not found or inaccessible/);
+
+      // Unauthorized role on incident_report (employee excluded from readAll and readOwn) -> zero audit events
+      await expect(
+        auditedService.exportSubmissionsCsv({
+          userId: employeeUser,
+          organizationId: tenantA,
+          formId: formIncidentId,
+        }),
+      ).rejects.toThrow(/Unauthorized: Role "employee" is not permitted to export/);
+
+      expect(recordedEvents).toHaveLength(0);
+    });
+
+    describe('Atomic Rollback & Retry Guarantee', () => {
+    it('rolls back public submission and detail rows when submission.public_submitted audit fails, and retry leaves zero duplicates', async () => {
+      const publicFormId = 'form_pub_audit_fail';
+      const publicVerId = 'ver_pub_audit_fail';
+      const schema: FormSchemaV1 = {
+        schemaVersion: 1,
+        form: { id: publicFormId, key: 'pub_audit_fail', title: 'Public Audit Fail', schemaVersion: 1 },
+        header: {
+          columns: 1,
+          sections: [
+            {
+              id: 'sec_1',
+              key: 'sec_1',
+              title: 'Info',
+              order: 0,
+              fields: [
+                { id: 'f_visitor', key: 'visitor', label: 'Visitor', type: 'text', order: 0, required: true },
+              ],
+            },
+          ],
+        },
+        tabs: [
+          {
+            id: 'tab_items',
+            key: 'items',
+            title: 'Items',
+            type: 'details',
+            order: 0,
+            configuration: {
+              columns: [{ id: 'c_1', key: 'item', label: 'Item', type: 'text', order: 0, required: true }],
+              minRows: 0,
+            },
+          },
+        ],
+        rules: [],
+        workflow: null,
+        listView: { columns: [] },
+        permissions: {},
+        settings: { publicAccess: { enabled: true, allowAnonymousSubmissions: true } },
+      };
+
+      formRepo.forms.set(publicFormId, {
+        id: publicFormId,
+        organization_id: tenantA,
+        key: 'pub_audit_fail',
+        title: 'Public Audit Fail',
+        description: null,
+        status: 'active',
+        is_public: true,
+        public_slug: 'pub-audit-fail',
+        created_by: adminUser,
+        current_draft_version_id: null,
+        current_published_version_id: publicVerId,
+        archived_at: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      formRepo.versions.set(publicFormId, [
+        {
+          id: publicVerId,
+          form_id: publicFormId,
+          organization_id: tenantA,
+          version_number: 1,
+          status: 'published',
+          schema_version: 1,
+          schema_jsonb: schema,
+          change_note: null,
+          created_by: adminUser,
+          published_at: new Date().toISOString(),
+          published_by: adminUser,
+          created_at: new Date().toISOString(),
+        },
+      ]);
+
+      const { repo: atomicRepo, atomicAuditLogs } = buildAtomicPublicRepo({
+        failOn: 'submission_audit',
+      });
+      const auditedPublicService = new SubmissionService(
+        formRepo,
+        atomicRepo,
+        undefined,
+        undefined,
+        undefined,
+      );
+
+      await expect(
+        auditedPublicService.submitPublicForm('pub-audit-fail', {
+          fields: { visitor: 'Alice' },
+          details: { tab_items: [{ id: 'r1', values: { item: 'Laptop' } }] },
+        }),
+      ).rejects.toThrow('AUDIT_LOG_ERROR: Failed during submission.public_submitted');
+
+      // Complete rollback: zero submissions, zero detail rows, zero audit logs
+      const persistedAfterFailure = await submissionRepo.listSubmissions({
+        organizationId: tenantA,
+        formId: publicFormId,
+      });
+      expect(persistedAfterFailure.totalCount).toBe(0);
+      expect(submissionRepo.detailRows.size).toBe(0);
+      expect(atomicAuditLogs).toHaveLength(0);
+
+      // Safe retry after rollback leaves exactly 1 submission and 1 audit log (no duplicates)
+      const retryResult = await auditedPublicService.submitPublicForm('pub-audit-fail', {
+        fields: { visitor: 'Alice' },
+        details: { tab_items: [{ id: 'r1', values: { item: 'Laptop' } }] },
+      });
+      expect(retryResult.submissionId).toBeDefined();
+
+      const persistedAfterRetry = await submissionRepo.listSubmissions({
+        organizationId: tenantA,
+        formId: publicFormId,
+      });
+      expect(persistedAfterRetry.totalCount).toBe(1);
+      expect(persistedAfterRetry.submissions[0].id).toBe(retryResult.submissionId);
+      expect(atomicAuditLogs).toHaveLength(1);
+    });
+
+    it('rolls back submission, approval instance, stage, and first audit log when workflow.started fails, and retry leaves no duplicates', async () => {
+      const publicWfFormId = 'form_pub_wf_audit_fail';
+      const publicWfVerId = 'ver_pub_wf_audit_fail';
+      const defaultWorkflow = createDefaultFlowWorkflow('Public WF Audit Fail');
+
+      const schema: FormSchemaV1 = {
+        schemaVersion: 1,
+        form: {
+          id: publicWfFormId,
+          key: 'pub_wf_audit_fail',
+          title: 'Public WF Audit Fail',
+          schemaVersion: 1,
+        },
+        header: {
+          columns: 1,
+          sections: [
+            {
+              id: 'sec_1',
+              key: 'sec_1',
+              title: 'Info',
+              order: 0,
+              fields: [
+                { id: 'f_req', key: 'company', label: 'Company', type: 'text', order: 0, required: true },
+              ],
+            },
+          ],
+        },
+        tabs: [],
+        rules: [],
+        workflow: defaultWorkflow,
+        listView: { columns: [] },
+        permissions: {},
+        settings: { publicAccess: { enabled: true, allowAnonymousSubmissions: true } },
+      };
+
+      formRepo.forms.set(publicWfFormId, {
+        id: publicWfFormId,
+        organization_id: tenantA,
+        key: 'pub_wf_audit_fail',
+        title: 'Public WF Audit Fail',
+        description: null,
+        status: 'active',
+        is_public: true,
+        public_slug: 'pub-wf-audit-fail',
+        created_by: adminUser,
+        current_draft_version_id: null,
+        current_published_version_id: publicWfVerId,
+        archived_at: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      formRepo.versions.set(publicWfFormId, [
+        {
+          id: publicWfVerId,
+          form_id: publicWfFormId,
+          organization_id: tenantA,
+          version_number: 1,
+          status: 'published',
+          schema_version: 1,
+          schema_jsonb: schema,
+          change_note: null,
+          created_by: adminUser,
+          published_at: new Date().toISOString(),
+          published_by: adminUser,
+          created_at: new Date().toISOString(),
+        },
+      ]);
+
+      const { repo: atomicRepo, atomicAuditLogs, approvalInstances, approvalStages } =
+        buildAtomicPublicRepo({ failOn: 'workflow_audit' });
+      const stubApprovalRepo: ApprovalRepository = {
+        createApprovalInstanceWithInitialStage: vi.fn(),
+        getSubmissionApprovalHistory: vi.fn(),
+        getStageInstanceContext: vi.fn(),
+        listPendingTasksForUser: vi.fn(),
+        hasAssignedStageForSubmission: vi.fn(),
+        decideApprovalStage: vi.fn(),
+      };
+
+      const auditedPublicService = new SubmissionService(
+        formRepo,
+        atomicRepo,
+        undefined,
+        stubApprovalRepo,
+        undefined,
+      );
+
+      await expect(
+        auditedPublicService.submitPublicForm('pub-wf-audit-fail', {
+          fields: { company: 'Acme Corp' },
+        }),
+      ).rejects.toThrow('AUDIT_LOG_ERROR: Failed during workflow.started');
+
+      // Full rollback: zero submissions, zero approvals/stages, zero audit logs
+      expect(
+        (await submissionRepo.listSubmissions({ organizationId: tenantA, formId: publicWfFormId })).totalCount,
+      ).toBe(0);
+      expect(approvalInstances).toHaveLength(0);
+      expect(approvalStages).toHaveLength(0);
+      expect(atomicAuditLogs).toHaveLength(0);
+
+      // Safe retry succeeds cleanly with exactly 1 submission, 1 approval instance/stage, and 2 audit logs
+      const retryRes = await auditedPublicService.submitPublicForm('pub-wf-audit-fail', {
+        fields: { company: 'Acme Corp' },
+      });
+      expect(retryRes.status).toBe('pending_approval');
+      expect(
+        (await submissionRepo.listSubmissions({ organizationId: tenantA, formId: publicWfFormId })).totalCount,
+      ).toBe(1);
+      expect(approvalInstances).toHaveLength(1);
+      expect(approvalStages).toHaveLength(1);
+      expect(atomicAuditLogs).toHaveLength(2);
+    });
+
+    it('wraps exportSubmissionsCsv audit rejection with AUDIT_LOG_FAILED, blocks CSV output, and allows idempotent retry', async () => {
+      await submissionRepo.createSubmission({
+        organizationId: tenantA,
+        formId: formEquipmentId,
+        formVersionId: formVersionEquipmentV2,
+        referenceNumber: 'EQ-EXPORT-FAIL-1',
+        status: 'submitted',
+        dataJsonb: { fields: { equipment_name: 'Pump 9' } },
+        createdBy: adminUser,
+        submittedBy: adminUser,
+      });
+
+      const recordEventSpy = vi
+        .fn()
+        .mockRejectedValueOnce(
+          new Error('Failed to record audit event (submission.exported_csv): audit service down'),
+        )
+        .mockResolvedValueOnce('audit-export-retry-1');
+
+      const auditedService = new SubmissionService(
+        formRepo,
+        submissionRepo,
+        membershipRepo,
+        undefined,
+        { recordEvent: recordEventSpy },
+      );
+
+      await expect(
+        auditedService.exportSubmissionsCsv({
+          userId: adminUser,
+          organizationId: tenantA,
+          formId: formEquipmentId,
+        }),
+      ).rejects.toThrow('AUDIT_LOG_FAILED: Failed to record audit event (submission.exported_csv)');
+
+      // Retrying CSV export once audit recovers succeeds without duplicating business rows
+      const retryExport = await auditedService.exportSubmissionsCsv({
+        userId: adminUser,
+        organizationId: tenantA,
+        formId: formEquipmentId,
+      });
+      expect(retryExport.rowCount).toBe(1);
+      expect(retryExport.csv).toContain('EQ-EXPORT-FAIL-1');
+      expect(recordEventSpy).toHaveBeenCalledTimes(2);
+
+      const persisted = await submissionRepo.listSubmissions({
+        organizationId: tenantA,
+        formId: formEquipmentId,
+      });
+      expect(persisted.totalCount).toBe(1);
+    });
+    });
+
+    describe('Idempotency, Concurrency, Rollback & Attempt Separation', () => {
+      function setupPublicWorkflowForm(formId: string, slug: string) {
+        const verId = `ver_${formId}`;
+        const defaultWorkflow = createDefaultFlowWorkflow(`WF ${slug}`);
+        const schema: FormSchemaV1 = {
+          schemaVersion: 1,
+          form: { id: formId, key: slug, title: `Form ${slug}`, schemaVersion: 1 },
+          header: {
+            columns: 1,
+            sections: [
+              {
+                id: 'sec_1',
+                key: 'sec_1',
+                title: 'Info',
+                order: 0,
+                fields: [
+                  { id: 'f_visitor', key: 'visitor', label: 'Visitor', type: 'text', order: 0, required: true },
+                ],
+              },
+            ],
+          },
+          tabs: [],
+          rules: [],
+          workflow: defaultWorkflow,
+          listView: { columns: [] },
+          permissions: {},
+          settings: {
+            referenceNumber: { enabled: true, prefix: 'IDEM-', sequenceLength: 6 },
+            publicAccess: { enabled: true, allowAnonymousSubmissions: true },
+          },
+        };
+
+        formRepo.forms.set(formId, {
+          id: formId,
+          organization_id: tenantA,
+          key: slug,
+          title: `Form ${slug}`,
+          description: null,
+          status: 'active',
+          is_public: true,
+          public_slug: slug,
+          created_by: adminUser,
+          current_draft_version_id: null,
+          current_published_version_id: verId,
+          archived_at: null,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        });
+        formRepo.versions.set(formId, [
+          {
+            id: verId,
+            form_id: formId,
+            organization_id: tenantA,
+            version_number: 1,
+            status: 'published',
+            schema_version: 1,
+            schema_jsonb: schema,
+            change_note: null,
+            created_by: adminUser,
+            published_at: new Date().toISOString(),
+            published_by: adminUser,
+            created_at: new Date().toISOString(),
+          },
+        ]);
+      }
+
+      it('deduplicates concurrent requests sharing the same idempotency key and returns identical submission/referenceNumber', async () => {
+        const formId = 'form_idem_concurrent';
+        setupPublicWorkflowForm(formId, 'idem-concurrent');
+
+        const { repo: atomicRepo, atomicAuditLogs, approvalInstances, approvalStages } =
+          buildAtomicPublicRepo({ simulateAsyncCommit: true });
+        const auditedPublicService = new SubmissionService(
+          formRepo,
+          atomicRepo,
+          undefined,
+          {
+            createApprovalInstanceWithInitialStage: vi.fn(),
+            getSubmissionApprovalHistory: vi.fn(),
+            getStageInstanceContext: vi.fn(),
+            listPendingTasksForUser: vi.fn(),
+            hasAssignedStageForSubmission: vi.fn(),
+            decideApprovalStage: vi.fn(),
+          },
+        );
+
+        const attemptKey = 'attempt-uuid-1111-2222-3333';
+        const [first, second] = await Promise.all([
+          auditedPublicService.submitPublicForm(
+            'idem-concurrent',
+            { fields: { visitor: 'Concurrent User' } },
+            { idempotencyKey: attemptKey },
+          ),
+          auditedPublicService.submitPublicForm(
+            'idem-concurrent',
+            { fields: { visitor: 'Concurrent User' } },
+            { idempotencyKey: attemptKey },
+          ),
+        ]);
+
+        expect(first).toEqual(second);
+        expect(first.submissionId).toBeDefined();
+        expect(first.referenceNumber).toMatch(/^IDEM-/);
+        expect(first.status).toBe('pending_approval');
+
+        const persisted = await submissionRepo.listSubmissions({
+          organizationId: tenantA,
+          formId,
+        });
+        expect(persisted.totalCount).toBe(1);
+        expect(approvalInstances).toHaveLength(1);
+        expect(approvalStages).toHaveLength(1);
+        expect(atomicAuditLogs).toHaveLength(2);
+      });
+
+      it('replays the original committed result on retry after successful commit and preserves existing submission/referenceNumber', async () => {
+        const formId = 'form_idem_retry_commit';
+        setupPublicWorkflowForm(formId, 'idem-retry-commit');
+
+        const { repo: atomicRepo, atomicAuditLogs, approvalInstances } = buildAtomicPublicRepo();
+        const auditedPublicService = new SubmissionService(
+          formRepo,
+          atomicRepo,
+          undefined,
+          {
+            createApprovalInstanceWithInitialStage: vi.fn(),
+            getSubmissionApprovalHistory: vi.fn(),
+            getStageInstanceContext: vi.fn(),
+            listPendingTasksForUser: vi.fn(),
+            hasAssignedStageForSubmission: vi.fn(),
+            decideApprovalStage: vi.fn(),
+          },
+        );
+
+        const attemptKey = 'attempt-committed-retry-1234';
+        const initial = await auditedPublicService.submitPublicForm(
+          'idem-retry-commit',
+          { fields: { visitor: 'Retry User' } },
+          { idempotencyKey: attemptKey },
+        );
+        const replay = await auditedPublicService.submitPublicForm(
+          'idem-retry-commit',
+          { fields: { visitor: 'Retry User' } },
+          { idempotencyKey: attemptKey },
+        );
+
+        expect(replay).toEqual(initial);
+        expect(
+          (await submissionRepo.listSubmissions({ organizationId: tenantA, formId })).totalCount,
+        ).toBe(1);
+        expect(approvalInstances).toHaveLength(1);
+        expect(atomicAuditLogs).toHaveLength(2);
+      });
+
+      it('does not reserve an idempotency key when transaction rolls back on audit failure, allowing clean retry with same key', async () => {
+        const formId = 'form_idem_rollback';
+        setupPublicWorkflowForm(formId, 'idem-rollback');
+
+        const { repo: atomicRepo, atomicAuditLogs, approvalInstances } = buildAtomicPublicRepo({
+          failOn: 'workflow_audit',
+        });
+        const auditedPublicService = new SubmissionService(
+          formRepo,
+          atomicRepo,
+          undefined,
+          {
+            createApprovalInstanceWithInitialStage: vi.fn(),
+            getSubmissionApprovalHistory: vi.fn(),
+            getStageInstanceContext: vi.fn(),
+            listPendingTasksForUser: vi.fn(),
+            hasAssignedStageForSubmission: vi.fn(),
+            decideApprovalStage: vi.fn(),
+          },
+        );
+
+        const attemptKey = 'attempt-rollback-key-9999';
+        await expect(
+          auditedPublicService.submitPublicForm(
+            'idem-rollback',
+            { fields: { visitor: 'Rollback User' } },
+            { idempotencyKey: attemptKey },
+          ),
+        ).rejects.toThrow('AUDIT_LOG_ERROR: Failed during workflow.started');
+
+        expect(
+          (await submissionRepo.listSubmissions({ organizationId: tenantA, formId })).totalCount,
+        ).toBe(0);
+        expect(approvalInstances).toHaveLength(0);
+        expect(atomicAuditLogs).toHaveLength(0);
+
+        // Retrying with the EXACT same idempotencyKey after rollback succeeds cleanly
+        const retryResult = await auditedPublicService.submitPublicForm(
+          'idem-rollback',
+          { fields: { visitor: 'Rollback User' } },
+          { idempotencyKey: attemptKey },
+        );
+        expect(retryResult.status).toBe('pending_approval');
+        expect(
+          (await submissionRepo.listSubmissions({ organizationId: tenantA, formId })).totalCount,
+        ).toBe(1);
+        expect(approvalInstances).toHaveLength(1);
+        expect(atomicAuditLogs).toHaveLength(2);
+      });
+
+      it('allows separate attempts (distinct keys or distinct forms) to create separate legitimate submissions and rejects malformed keys', async () => {
+        const formOne = 'form_idem_multi_1';
+        const formTwo = 'form_idem_multi_2';
+        setupPublicWorkflowForm(formOne, 'idem-multi-1');
+        setupPublicWorkflowForm(formTwo, 'idem-multi-2');
+
+        const { repo: atomicRepo, atomicAuditLogs, approvalInstances } = buildAtomicPublicRepo();
+        const auditedPublicService = new SubmissionService(
+          formRepo,
+          atomicRepo,
+          undefined,
+          {
+            createApprovalInstanceWithInitialStage: vi.fn(),
+            getSubmissionApprovalHistory: vi.fn(),
+            getStageInstanceContext: vi.fn(),
+            listPendingTasksForUser: vi.fn(),
+            hasAssignedStageForSubmission: vi.fn(),
+            decideApprovalStage: vi.fn(),
+          },
+        );
+
+        // Malformed idempotency key rejected before touching repository
+        await expect(
+          auditedPublicService.submitPublicForm(
+            'idem-multi-1',
+            { fields: { visitor: 'Bad Key' } },
+            { idempotencyKey: 'bad key!' },
+          ),
+        ).rejects.toThrow('Invalid Idempotency-Key format');
+
+        // Two distinct keys on same form create two distinct submissions & workflows
+        const subA = await auditedPublicService.submitPublicForm(
+          'idem-multi-1',
+          { fields: { visitor: 'Person A' } },
+          { idempotencyKey: 'shared-or-attempt-key-0001' },
+        );
+        const subB = await auditedPublicService.submitPublicForm(
+          'idem-multi-1',
+          { fields: { visitor: 'Person B' } },
+          { idempotencyKey: 'shared-or-attempt-key-0002' },
+        );
+        expect(subA.submissionId).not.toBe(subB.submissionId);
+
+        // Same key value reused on a different form is scoped separately and creates its own submission
+        const subOtherForm = await auditedPublicService.submitPublicForm(
+          'idem-multi-2',
+          { fields: { visitor: 'Person C' } },
+          { idempotencyKey: 'shared-or-attempt-key-0001' },
+        );
+        expect(subOtherForm.submissionId).not.toBe(subA.submissionId);
+
+        expect(
+          (await submissionRepo.listSubmissions({ organizationId: tenantA, formId: formOne }))
+            .totalCount,
+        ).toBe(2);
+        expect(
+          (await submissionRepo.listSubmissions({ organizationId: tenantA, formId: formTwo }))
+            .totalCount,
+        ).toBe(1);
+        expect(approvalInstances).toHaveLength(3);
+        expect(atomicAuditLogs).toHaveLength(6);
+      });
     });
   });
 });

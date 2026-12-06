@@ -16,6 +16,7 @@ export interface FormSubmissionEntity {
   data_jsonb: Record<string, unknown>;
   created_by: string | null;
   submitted_by: string | null;
+  idempotency_key?: string | null;
   created_at: string;
   updated_at: string;
   submitted_at: string | null;
@@ -86,6 +87,28 @@ export interface SubmissionRepository {
   ): Promise<SubmissionDetailRowEntity[]>;
 
   listSubmissions(params: SubmissionFilterParams): Promise<PaginatedSubmissionsResult>;
+
+  createPublicSubmission?(params: {
+    formId: string;
+    formVersionId: string;
+    referenceNumber?: string | null;
+    status: string;
+    dataJsonb: Record<string, unknown>;
+    idempotencyKey?: string | null;
+    detailRows?: Array<{
+      tabId: string;
+      rowOrder: number;
+      dataJsonb: Record<string, unknown>;
+    }>;
+    workflowStart?: {
+      workflowId: string | null;
+      stepId: string;
+      stageName: string;
+      assigneeIndex: number;
+      assignedApproverId: string | null;
+      assignedRoleKey: string | null;
+    } | null;
+  }): Promise<FormSubmissionEntity>;
 
   createAuthenticatedSubmission?(params: {
     organizationId: string;

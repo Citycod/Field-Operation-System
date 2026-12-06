@@ -66,7 +66,7 @@ export default function CreateFormPage() {
               className="mt-1 block w-full rounded border border-slate-300 p-3"
             />
           </label>
-          <div className="border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+          <div className="border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">
             A Draft V1 with a blank header and General Information tab will be
             created through the authorized form service.
           </div>
@@ -87,7 +87,7 @@ export default function CreateFormPage() {
             </Link>
             <button
               disabled={creating || !activeOrganization}
-              className="min-h-10 rounded bg-emerald-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+              className="min-h-10 rounded bg-blue-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
             >
               {creating ? "Creating…" : "Create and Open Builder"}
             </button>

@@ -221,6 +221,19 @@ export interface AuditLogEntry {
   created_at: string;
 }
 
+export type AuditActorKind = 'authenticated_member' | 'public_anonymous' | 'system';
+
+export interface RecordAuditEventInput {
+  organization_id: string;
+  actor_id?: string | null;
+  actor_kind: AuditActorKind;
+  event_type: string;
+  entity_type: string;
+  entity_id: string;
+  action: string;
+  metadata?: Record<string, unknown>;
+}
+
 export type PlatformAdministratorRole = 'platform_super_admin' | 'platform_support' | 'platform_auditor';
 
 export interface PlatformAdministrator {

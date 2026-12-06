@@ -7,6 +7,7 @@ import { OrganizationService } from './organization-service';
 import { OrganizationInvitationService } from './organization-invitation-service';
 import { AuditLogService } from './audit-log-service';
 import { SupabaseAuditLogRepository } from '@/lib/repositories/supabase/supabase-audit-log-repository';
+import { createServerAuditLogWriter } from '@/lib/repositories/supabase/supabase-server-audit-writer';
 import type { Database } from '@field/types';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -24,6 +25,7 @@ export async function authenticatedOrganizationService() {
     service: new OrganizationService(
       new SupabaseOrganizationRepository(repositoryClient),
       new SupabaseMembershipRepository(repositoryClient),
+      createServerAuditLogWriter(),
     ),
   };
 }

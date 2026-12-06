@@ -77,8 +77,19 @@ export async function POST(
       );
     }
 
+    const rawHeaderKey = request.headers.get("idempotency-key");
+    const rawBodyKey =
+      typeof (body as Record<string, unknown>).idempotencyKey === "string"
+        ? ((body as Record<string, unknown>).idempotencyKey as string)
+        : undefined;
+    const idempotencyKey =
+      rawHeaderKey !== null ? rawHeaderKey : rawBodyKey;
+
     const service = publicSubmissionService();
-    const result = await service.submitPublicForm(slugOrId, body);
+    const result =
+      idempotencyKey !== undefined
+        ? await service.submitPublicForm(slugOrId, body, { idempotencyKey })
+        : await service.submitPublicForm(slugOrId, body);
 
     return NextResponse.json(result, { status: 201 });
   } catch (error) {

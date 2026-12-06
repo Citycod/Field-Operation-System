@@ -636,6 +636,24 @@ export type Database = {
         }
         Returns: Json
       }
+      create_public_submission: {
+        Args: {
+          p_form_id: string
+          p_form_version_id: string
+          p_reference_number?: string | null
+          p_status?: string
+          p_data_jsonb?: Json
+          p_detail_rows?: Json
+          p_workflow_id?: string | null
+          p_first_step_id?: string | null
+          p_first_stage_name?: string | null
+          p_first_assignee_index?: number
+          p_first_assigned_approver_id?: string | null
+          p_first_assigned_role_key?: string | null
+          p_idempotency_key?: string | null
+        }
+        Returns: Json
+      }
       get_invitation_preview: {
         Args: {
           p_token_hash: string
@@ -747,6 +765,19 @@ export type Database = {
       is_platform_super_admin: {
         Args: Record<string, never>
         Returns: boolean
+      }
+      server_record_audit_event: {
+        Args: {
+          p_organization_id: string
+          p_actor_id: string | null
+          p_actor_kind: string
+          p_event_type: string
+          p_entity_type: string
+          p_entity_id: string
+          p_action: string
+          p_metadata?: Json
+        }
+        Returns: string
       }
     }
     Enums: {

@@ -10,6 +10,7 @@ import {
 } from '../repositories/submission-repository';
 import { MembershipRepository } from '../repositories/membership-repository';
 import type { ApprovalRepository } from '../repositories/approval-repository';
+import type { AuditLogWriter } from '../repositories/audit-log-repository';
 import {
   planWorkflowStart,
   summarizeSubmissionApproval,
@@ -84,7 +85,31 @@ export class SubmissionService {
     private readonly submissionRepository: SubmissionRepository,
     private readonly membershipRepository?: MembershipRepository,
     private readonly approvalRepository?: ApprovalRepository,
+    private readonly auditLogWriter?: AuditLogWriter,
   ) {}
+
+  private async recordAudit(params: {
+    organizationId: string;
+    actorId: string | null;
+    actorKind: 'authenticated_member';
+    eventType: string;
+    entityType: string;
+    entityId: string;
+    action: string;
+    metadata?: Record<string, unknown>;
+  }): Promise<void> {
+    if (!this.auditLogWriter) return;
+    await this.auditLogWriter.recordEvent({
+      organization_id: params.organizationId,
+      actor_id: params.actorId,
+      actor_kind: params.actorKind,
+      event_type: params.eventType,
+      entity_type: params.entityType,
+      entity_id: params.entityId,
+      action: params.action,
+      metadata: params.metadata,
+    });
+  }
 
   private async checkMembership(userId: string, organizationId: string) {
     if (!this.membershipRepository) {
@@ -387,10 +412,24 @@ export class SubmissionService {
     };
   }
 
+  private normalizeIdempotencyKey(rawKey?: string | null): string | null {
+    if (rawKey === undefined || rawKey === null) {
+      return null;
+    }
+    const trimmed = typeof rawKey === 'string' ? rawKey.trim() : '';
+    if (!/^[A-Za-z0-9._:-]{8,128}$/.test(trimmed)) {
+      throw new Error('Invalid Idempotency-Key format. Expected 8-128 safe characters.');
+    }
+    return trimmed;
+  }
+
   async submitPublicForm(
     slugOrId: string,
     payload: SubmitFormPayload,
+    options?: { idempotencyKey?: string | null },
   ): Promise<SubmitPublicFormResult> {
+    const idempotencyKey = this.normalizeIdempotencyKey(options?.idempotencyKey);
+
     const publicResult = await this.formRepository.getPublicForm(slugOrId);
     if (!publicResult) {
       throw new Error('Form not found or unavailable.');
@@ -436,32 +475,56 @@ export class SubmissionService {
 
     const initialStatus =
       workflowPlan && workflowPlan.triggered ? workflowPlan.nextStatus : 'submitted';
+    const dataJsonb = {
+      fields: sanitizedFields,
+      notes: sanitizedNotes,
+      documents: [],
+    };
+    const workflowStart =
+      workflowPlan?.triggered && workflowPlan.firstStage
+        ? {
+            workflowId: workflowPlan.workflowId,
+            ...workflowPlan.firstStage,
+          }
+        : null;
 
-    const submission = await this.submissionRepository.createSubmission({
-      organizationId: form.organization_id,
-      formId: form.id,
-      formVersionId: publishedVersion.id,
-      referenceNumber,
-      status: initialStatus,
-      dataJsonb: {
-        fields: sanitizedFields,
-        notes: sanitizedNotes,
-        documents: [],
-      },
-      createdBy: null,
-      submittedBy: null,
-      detailRows,
-    });
-
-    if (this.approvalRepository && workflowPlan?.triggered && workflowPlan.firstStage) {
-      await this.approvalRepository.createApprovalInstanceWithInitialStage({
-        organizationId: form.organization_id,
-        submissionId: submission.id,
+    let submission: FormSubmissionEntity;
+    if (typeof this.submissionRepository.createPublicSubmission === 'function') {
+      // Atomic create_public_submission RPC commits submission, detail rows,
+      // optional workflow/stage, and public_anonymous audit events together.
+      submission = await this.submissionRepository.createPublicSubmission({
+        formId: form.id,
         formVersionId: publishedVersion.id,
-        workflowId: workflowPlan.workflowId,
-        cycleNumber: 1,
-        firstStage: workflowPlan.firstStage,
+        referenceNumber,
+        status: initialStatus,
+        dataJsonb,
+        idempotencyKey,
+        detailRows,
+        workflowStart,
       });
+    } else {
+      submission = await this.submissionRepository.createSubmission({
+        organizationId: form.organization_id,
+        formId: form.id,
+        formVersionId: publishedVersion.id,
+        referenceNumber,
+        status: initialStatus,
+        dataJsonb,
+        createdBy: null,
+        submittedBy: null,
+        detailRows,
+      });
+
+      if (this.approvalRepository && workflowPlan?.triggered && workflowPlan.firstStage) {
+        await this.approvalRepository.createApprovalInstanceWithInitialStage({
+          organizationId: form.organization_id,
+          submissionId: submission.id,
+          formVersionId: publishedVersion.id,
+          workflowId: workflowPlan.workflowId,
+          cycleNumber: 1,
+          firstStage: workflowPlan.firstStage,
+        });
+      }
     }
 
     const successTitle =
@@ -472,7 +535,7 @@ export class SubmissionService {
 
     return {
       submissionId: submission.id,
-      referenceNumber,
+      referenceNumber: submission.reference_number ?? null,
       status: submission.status,
       successTitle,
       successMessage,
@@ -586,6 +649,8 @@ export class SubmissionService {
       }
     }
 
+    // Note: submission.submitted and workflow.started for authenticated submissions are
+    // recorded atomically by create_authenticated_submission and must not be duplicated here.
     return {
       submission,
       approvalStarted: Boolean(workflowStart),
@@ -720,6 +785,8 @@ export class SubmissionService {
       }
     }
 
+    // Note: submission.resubmitted and restarted workflow.started are recorded
+    // atomically by resubmit_returned_submission and must not be duplicated here.
     return {
       submission: updated,
       approvalStarted: Boolean(workflowStart),
@@ -1163,10 +1230,36 @@ export class SubmissionService {
       }
     }
 
-    return buildSubmissionsCsv({
+    const exportResult = buildSubmissionsCsv({
       form,
       schema: schemaVersion?.schema_jsonb ?? null,
       submissions: allSubmissions,
     });
+
+    try {
+      await this.recordAudit({
+        organizationId: params.organizationId,
+        actorId: params.userId,
+        actorKind: 'authenticated_member',
+        eventType: 'submission.exported_csv',
+        entityType: 'form',
+        entityId: form.id,
+        action: 'export_submissions_csv',
+        metadata: {
+          form_id: form.id,
+          form_key: form.key,
+          row_count: exportResult.rowCount,
+          scope: createdOrSubmittedBy ? 'own' : 'all',
+          has_status_filter: Boolean(params.status),
+          has_reference_filter: Boolean(params.referenceNumber?.trim()),
+          has_date_filter: Boolean(params.dateFrom || params.dateTo),
+        },
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Audit recording failed';
+      throw new Error(`AUDIT_LOG_FAILED: ${detail}`);
+    }
+
+    return exportResult;
   }
 }

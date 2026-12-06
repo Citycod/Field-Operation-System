@@ -326,20 +326,20 @@ export function FormBuilder({
       const tab = schema.tabs.find((item) => item.id === selection.tabId);
       return tab?.type === "details"
         ? tab.configuration.columns.find(
-            (field) => field.id === selection.fieldId,
-          )
+          (field) => field.id === selection.fieldId,
+        )
         : undefined;
     }
     const sections =
       selection.area === "header"
         ? schema.header.sections
         : schema.tabs.find((item) => item.id === selection.tabId)?.type ===
-            "form"
+          "form"
           ? (
-              schema.tabs.find(
-                (item) => item.id === selection.tabId,
-              ) as Extract<FormTabUnion, { type: "form" }>
-            ).sections
+            schema.tabs.find(
+              (item) => item.id === selection.tabId,
+            ) as Extract<FormTabUnion, { type: "form" }>
+          ).sections
           : [];
     return sections
       .flatMap((section) => section.fields)
@@ -380,17 +380,17 @@ export function FormBuilder({
       tabs: schema.tabs.map((tab) =>
         tab.id === activeTab.id && tab.type === "form"
           ? {
-              ...tab,
-              sections: [
-                ...tab.sections,
-                createSection(
-                  "tab",
-                  id,
-                  key,
-                  tab.sections.length,
-                ) as FormSectionDefinition,
-              ],
-            }
+            ...tab,
+            sections: [
+              ...tab.sections,
+              createSection(
+                "tab",
+                id,
+                key,
+                tab.sections.length,
+              ) as FormSectionDefinition,
+            ],
+          }
           : tab,
       ),
     });
@@ -418,11 +418,11 @@ export function FormBuilder({
         tabs: schema.tabs.map((tab) =>
           tab.id === tabId && tab.type === "form"
             ? {
-                ...tab,
-                sections: normalizeOrder(
-                  tab.sections.filter((section) => section.id !== id),
-                ),
-              }
+              ...tab,
+              sections: normalizeOrder(
+                tab.sections.filter((section) => section.id !== id),
+              ),
+            }
             : tab,
         ),
       });
@@ -467,7 +467,7 @@ export function FormBuilder({
       explicitTarget
         ? explicitTarget.area === "header"
         : (selection.kind === "section" || selection.kind === "field") &&
-          selection.area === "header";
+        selection.area === "header";
 
     if (
       explicitTarget?.area === "details" ||
@@ -484,20 +484,20 @@ export function FormBuilder({
         tabs: schema.tabs.map((tab) =>
           tab.id === targetDetailsTab.id && tab.type === "details"
             ? {
-                ...tab,
-                configuration: {
-                  ...tab.configuration,
-                  columns: [
-                    ...tab.configuration.columns,
-                    createDetailColumn(
-                      type,
-                      id,
-                      key,
-                      tab.configuration.columns.length,
-                    ),
-                  ],
-                },
-              }
+              ...tab,
+              configuration: {
+                ...tab.configuration,
+                columns: [
+                  ...tab.configuration.columns,
+                  createDetailColumn(
+                    type,
+                    id,
+                    key,
+                    tab.configuration.columns.length,
+                  ),
+                ],
+              },
+            }
             : tab,
         ),
       });
@@ -675,16 +675,16 @@ export function FormBuilder({
         tabs: schema.tabs.map((tab) =>
           tab.id === selection.tabId && tab.type === "details"
             ? {
-                ...tab,
-                configuration: {
-                  ...tab.configuration,
-                  columns: tab.configuration.columns.map((field) =>
-                    field.id === selection.fieldId
-                      ? applyFieldChanges(field)
-                      : field,
-                  ),
-                },
-              }
+              ...tab,
+              configuration: {
+                ...tab.configuration,
+                columns: tab.configuration.columns.map((field) =>
+                  field.id === selection.fieldId
+                    ? applyFieldChanges(field)
+                    : field,
+                ),
+              },
+            }
             : tab,
         ),
       };
@@ -717,16 +717,16 @@ export function FormBuilder({
         tabs: schema.tabs.map((tab) =>
           tab.id === selection.tabId && tab.type === "details"
             ? {
-                ...tab,
-                configuration: {
-                  ...tab.configuration,
-                  columns: normalizeOrder(
-                    tab.configuration.columns.filter(
-                      (field) => field.id !== selection.fieldId,
-                    ),
+              ...tab,
+              configuration: {
+                ...tab.configuration,
+                columns: normalizeOrder(
+                  tab.configuration.columns.filter(
+                    (field) => field.id !== selection.fieldId,
                   ),
-                },
-              }
+                ),
+              },
+            }
             : tab,
         ),
       });
@@ -763,16 +763,16 @@ export function FormBuilder({
         tabs: schema.tabs.map((tab) =>
           tab.id === selection.tabId && tab.type === "details"
             ? {
-                ...tab,
-                configuration: {
-                  ...tab.configuration,
-                  columns: moveItem(
-                    tab.configuration.columns,
-                    selection.fieldId,
-                    direction,
-                  ),
-                },
-              }
+              ...tab,
+              configuration: {
+                ...tab.configuration,
+                columns: moveItem(
+                  tab.configuration.columns,
+                  selection.fieldId,
+                  direction,
+                ),
+              },
+            }
             : tab,
         ),
       });
@@ -960,8 +960,8 @@ export function FormBuilder({
       await onSave?.(targetSchema);
       setNotice(
         onSave
-          ? "Draft save completed through the host callback."
-          : "Draft validated. No persistence adapter is connected.",
+          ? "Draft save completed ."
+          : "Draft validated.",
       );
     } catch (error) {
       setNotice(
@@ -1290,9 +1290,8 @@ export function FormBuilder({
         <div className="fb-stage-status-wrap">
           <button
             type="button"
-            className={`fb-validation-pill ${
-              readinessReport.errors.length > 0 ? "is-error" : "is-valid"
-            }`}
+            className={`fb-validation-pill ${readinessReport.errors.length > 0 ? "is-error" : "is-valid"
+              }`}
             aria-expanded={diagnosticsOpen}
             onClick={() => setDiagnosticsOpen((prev) => !prev)}
           >
@@ -1401,528 +1400,528 @@ export function FormBuilder({
         />
       ) : (
         <>
-      {activeModule === "Design" && (
-        <>
-          <section
-            className="fb-mobile-state"
-            aria-label="Mobile builder guidance"
-          >
-        <strong>
-          Form Builder is optimized for desktop or tablet authoring.
-        </strong>
-        <p>
-          Use Preview to inspect the current draft on this phone, or continue
-          editing from a larger screen.
-        </p>
-        <button type="button" onClick={openPreview}>
-          ▷ Preview current draft
-        </button>
-      </section>
-
-      <div className={`fb-workspace ${livePreviewSplit ? "with-live-preview" : ""}`}>
-        <aside className="fb-palette" aria-label="Component palette">
-          <div className="fb-panel-heading">
-            <h2>Add Fields</h2>
-            <p>Click or drag onto a section.</p>
-          </div>
-          <div className="fb-field-grid">
-            {FIELD_TYPES.map((type) => (
-              <button
-                type="button"
-                key={type}
-                draggable
-                onDragStart={(event) => {
-                  event.dataTransfer?.setData("application/x-fb-new-field", type);
-                  event.dataTransfer?.setData("text/plain", type);
-                }}
-                onClick={() => addField(type)}
-                aria-label={`Add ${FIELD_LABELS[type]} field`}
-                title={`${FIELD_DESCRIPTIONS[type]} (${FIELD_EXAMPLES[type]})`}
+          {activeModule === "Design" && (
+            <>
+              <section
+                className="fb-mobile-state"
+                aria-label="Mobile builder guidance"
               >
-                <FieldGlyph type={type} />
-                <div className="fb-palette-card-text">
-                  <span>{FIELD_LABELS[type]}</span>
-                  <small>{FIELD_DESCRIPTIONS[type]}</small>
-                </div>
-              </button>
-            ))}
-          </div>
-          <div className="fb-structure">
-            <h3>Structure</h3>
-            <button type="button" onClick={() => addSection("header")}>
-              ＋ Header section
-            </button>
-            <button
-              type="button"
-              disabled={activeTab?.type !== "form"}
-              onClick={() => addSection("tab")}
-            >
-              ＋ Form section
-            </button>
-            <button type="button" onClick={openAddTab}>
-              ＋ Tab
-            </button>
-          </div>
-          <div className="fb-palette-help">
-            Click a section (or drag a field directly into one) to add questions, totals, or line-item grids.
-          </div>
-        </aside>
+                <strong>
+                  Form Builder is optimized for desktop or tablet authoring.
+                </strong>
+                <p>
+                  Use Preview to inspect the current draft on this phone, or continue
+                  editing from a larger screen.
+                </p>
+                <button type="button" onClick={openPreview}>
+                  ▷ Preview current draft
+                </button>
+              </section>
 
-        <main className="fb-canvas">
-          <div className="fb-canvas-title">
-            <div>
-              <h2>Form layout</h2>
-              <p>Organize header sections, tabs, and fields.</p>
-            </div>
-            <div className="fb-canvas-toolbar-actions">
-              <button
-                type="button"
-                aria-pressed={livePreviewSplit}
-                onClick={() => setLivePreviewSplit((prev) => !prev)}
-              >
-                {livePreviewSplit ? "Hide Live Preview" : "Live Preview"}
-              </button>
-              <button type="button" onClick={openAddTab}>
-                ＋ Add Tab
-              </button>
-            </div>
-          </div>
-          <section
-            className={`fb-header-card ${selection.kind === "header" ? "is-selected" : ""}`}
-            onClick={() => setSelection({ kind: "header" })}
-          >
-            <div className="fb-card-title">
-              <div>
-                <strong>Header / Main information</strong>
-                <span>{schema.header.columns ?? 1} column layout</span>
-              </div>
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  addSection("header");
-                }}
-              >
-                ＋ Section
-              </button>
-            </div>
-            {schema.header.sections.length === 0 ? (
-              <div className="fb-empty">
-                No header sections. Add a section to begin.
-              </div>
-            ) : (
-              <div
-                className="fb-section-grid"
-                style={{
-                  gridTemplateColumns: `repeat(${schema.header.columns ?? 1}, minmax(0, 1fr))`,
-                }}
-              >
-                {schema.header.sections.map((section) => (
-                  <SectionCard
-                    key={section.id}
-                    section={section}
-                    selected={
-                      selection.kind === "section" &&
-                      selection.sectionId === section.id
-                    }
-                    onSelect={() =>
-                      setSelection({
-                        kind: "section",
-                        area: "header",
-                        sectionId: section.id,
-                      })
-                    }
-                    onFieldSelect={(fieldId) =>
-                      setSelection({
-                        kind: "field",
-                        area: "header",
-                        fieldId,
-                        sectionId: section.id,
-                      })
-                    }
-                    onMove={(direction) =>
-                      reorderSection("header", section.id, direction)
-                    }
-                    onRemove={() => removeSection("header", section.id)}
-                    selectedFieldId={
-                      selection.kind === "field" ? selection.fieldId : undefined
-                    }
-                    area="header"
-                    onDropNewField={(type, beforeFieldId) =>
-                      addField(type, {
-                        area: "header",
-                        sectionId: section.id,
-                        beforeFieldId,
-                      })
-                    }
-                    onDropMoveField={(source, beforeFieldId) =>
-                      update(
-                        moveFieldBetweenSections(schema, source, {
-                          area: "header",
-                          sectionId: section.id,
-                          beforeFieldId,
-                        }),
-                      )
-                    }
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-
-          <div
-            className="fb-tabstrip"
-            role="tablist"
-            aria-label="Configured tabs"
-          >
-            {schema.tabs.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={tab.id === activeTab?.id}
-                onClick={() => {
-                  setActiveTabId(tab.id);
-                  setSelection({ kind: "tab", tabId: tab.id });
-                }}
-              >
-                {tab.title}
-                <small>{TAB_LABELS[tab.type]}</small>
-              </button>
-            ))}
-            <button
-              type="button"
-              className="fb-add-tab"
-              aria-label="Add tab"
-              onClick={openAddTab}
-            >
-              ＋
-            </button>
-          </div>
-
-          <section className="fb-tab-canvas" aria-label="Active tab canvas">
-            {!activeTab && (
-              <div className="fb-empty fb-large-empty">
-                No tabs configured. Add a tab to continue.
-              </div>
-            )}
-            {activeTab && (
-              <ActiveTabCanvas
-                tab={activeTab}
-                selection={selection}
-                onSelectTab={() =>
-                  setSelection({ kind: "tab", tabId: activeTab.id })
-                }
-                onSelectSection={(sectionId) =>
-                  setSelection({
-                    kind: "section",
-                    area: "tab",
-                    sectionId,
-                    tabId: activeTab.id,
-                  })
-                }
-                onSelectField={(fieldId, sectionId) =>
-                  setSelection({
-                    kind: "field",
-                    area: activeTab.type === "details" ? "details" : "tab",
-                    fieldId,
-                    sectionId,
-                    tabId: activeTab.id,
-                  })
-                }
-                onAddSection={() => addSection("tab")}
-                onMoveSection={(id, direction) =>
-                  reorderSection("tab", id, direction, activeTab.id)
-                }
-                onRemoveSection={(id) => removeSection("tab", id, activeTab.id)}
-                onDropNewField={(type, sectionId, beforeFieldId) =>
-                  addField(type, {
-                    area: activeTab.type === "details" ? "details" : "tab",
-                    tabId: activeTab.id,
-                    sectionId,
-                    beforeFieldId,
-                  })
-                }
-                onDropMoveField={(source, targetSectionId, beforeFieldId) =>
-                  update(
-                    moveFieldBetweenSections(schema, source, {
-                      area: "tab",
-                      tabId: activeTab.id,
-                      sectionId: targetSectionId,
-                      beforeFieldId,
-                    }),
-                  )
-                }
-              />
-            )}
-          </section>
-        </main>
-
-        {livePreviewSplit && (
-          <aside className="fb-live-preview-pane" aria-label="Live form preview">
-            <div className="fb-live-preview-head">
-              <strong>Live Preview</strong>
-              <button
-                type="button"
-                className="fb-btn-subtle"
-                onClick={() => setLivePreviewSplit(false)}
-              >
-                Close
-              </button>
-            </div>
-            <FormRenderer
-              schema={schema}
-              mode="preview"
-              lookupProvider={lookupProvider ?? (async () => [])}
-            />
-          </aside>
-        )}
-
-        <aside className="fb-properties" aria-label="Properties panel">
-          <div className="fb-panel-heading">
-            <h2>Properties</h2>
-            <p>Configure the selected schema item.</p>
-          </div>
-          {selection.kind === "header" && (
-            <HeaderProperties schema={schema} update={update} />
-          )}
-          {selection.kind === "section" && selectedSection && (
-            <SectionProperties
-              section={selectedSection}
-              area={selection.area}
-              allSectionKeys={allSectionKeys}
-              isLocked={isFormLocked}
-              onChange={(changes) =>
-                update(
-                  updateSection(
-                    schema,
-                    selection.area,
-                    selection.sectionId,
-                    (section) => ({ ...section, ...changes }) as typeof section,
-                    selection.tabId,
-                  ),
-                )
-              }
-              onRemove={() =>
-                removeSection(
-                  selection.area,
-                  selection.sectionId,
-                  selection.tabId,
-                )
-              }
-            />
-          )}
-          {selection.kind === "field" && selectedField && (
-            <FieldProperties
-              field={selectedField}
-              details={selection.area === "details"}
-              dataSources={dataSources}
-              availableFields={allAvailableFields}
-              gridColumns={gridColumns}
-              allFieldKeys={allFieldKeys}
-              isLocked={isFormLocked}
-              onChange={mutateField}
-              onMove={reorderField}
-              onRemove={removeField}
-              onCreateMissingField={handleCreateMissingField}
-            />
-          )}
-          {selection.kind === "tab" && selectedTab && (
-            <TabProperties
-              tab={selectedTab}
-              onChange={(changes) => mutateTab(selectedTab.id, changes)}
-              onMove={(direction) => reorderTab(selectedTab.id, direction)}
-              onRemove={() => removeTab(selectedTab.id)}
-            />
-          )}
-        </aside>
-      </div>
-    </>
-  )}
-
-  {activeModule === "Form Settings" && (
-    <FormSettingsEditor
-      schema={schema}
-      disabled={publishing || saving}
-      onChange={(nextSchema) => {
-        setSchema(nextSchema);
-        onChange?.(nextSchema);
-      }}
-    />
-  )}
-
-  {activeModule === "Workflow" && (
-    <WorkflowEditor
-      schema={schema}
-      disabled={publishing || saving}
-      organizationMembers={organizationMembers}
-      focusStepId={workflowFocusStepId}
-      onChange={(nextSchema) => {
-        setSchema(nextSchema);
-        onChange?.(nextSchema);
-      }}
-    />
-  )}
-
-  {activeModule === "Rules" && (
-    <RulesEditor
-      schema={schema}
-      disabled={publishing || saving}
-      onChange={(nextSchema) => {
-        setSchema(nextSchema);
-        onChange?.(nextSchema);
-      }}
-    />
-  )}
-
-  {activeModule === "List View" && (
-    <ListViewEditor
-      schema={schema}
-      disabled={publishing || saving}
-      onChange={(nextSchema) => {
-        setSchema(nextSchema);
-        onChange?.(nextSchema);
-      }}
-    />
-  )}
-
-  {activeModule === "Versions" && (
-    <div className="fb-versions-view">
-      <div className="fb-versions-header">
-        <div>
-          <h2>Version History</h2>
-          <p>
-            Published versions are permanent and immutable. Previous submissions reference their creation version.
-          </p>
-        </div>
-        <div className="fb-versions-actions">
-          {onLoadVersions && (
-            <button
-              type="button"
-              onClick={async () => {
-                setLoadingVersions(true);
-                try {
-                  const list = await onLoadVersions();
-                  setLoadedVersions(list);
-                } catch (err) {
-                  setNotice(
-                    err instanceof Error
-                      ? `Failed to refresh versions: ${err.message}`
-                      : "Failed to refresh versions.",
-                  );
-                } finally {
-                  setLoadingVersions(false);
-                }
-              }}
-              disabled={loadingVersions}
-            >
-              {loadingVersions ? "Refreshing…" : "↻ Refresh"}
-            </button>
-          )}
-          <button
-            type="button"
-            className="fb-primary"
-            onClick={() => setActiveModule("Design")}
-          >
-            Back to Design
-          </button>
-        </div>
-      </div>
-
-      {loadingVersions ? (
-        <div className="fb-versions-empty" role="status">
-          Loading version history…
-        </div>
-      ) : loadedVersions.length === 0 ? (
-        <div className="fb-versions-empty">
-          <p>No versions recorded yet for this form.</p>
-          <p className="fb-text-muted">
-            Once published, form versions and historical snapshots will appear here.
-          </p>
-        </div>
-      ) : (
-        <div className="fb-versions-table-container">
-          <table className="fb-versions-table">
-            <thead>
-              <tr>
-                <th>Version</th>
-                <th>Status</th>
-                <th>Release Date</th>
-                <th>Author / Publisher</th>
-                <th>Change Note</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loadedVersions.map((v) => (
-                <tr key={v.id}>
-                  <td className="fb-version-num">v{v.version_number}</td>
-                  <td>
-                    <span
-                      className={`fb-status-badge fb-status-${v.status}`}
-                    >
-                      {v.status}
-                    </span>
-                  </td>
-                  <td className="fb-version-date">
-                    {v.published_at
-                      ? new Date(v.published_at).toLocaleString()
-                      : v.created_at
-                        ? new Date(v.created_at).toLocaleString()
-                        : "—"}
-                  </td>
-                  <td className="fb-version-author">
-                    {v.published_by || v.created_by || "System"}
-                  </td>
-                  <td className="fb-version-note">
-                    {v.change_note ? (
-                      v.change_note
-                    ) : (
-                      <span className="fb-muted-dash">—</span>
-                    )}
-                  </td>
-                  <td className="fb-version-actions-cell">
-                    <button
-                      type="button"
-                      className="fb-btn-preview-version"
-                      onClick={() => {
-                        setPreviewingPublishedVersion(v);
-                        setPreviewPublishedModalOpen(true);
-                      }}
-                      title={`Preview Version ${v.version_number}`}
-                    >
-                      ▷ Preview
-                    </button>
-                    <button
-                      type="button"
-                      className="fb-btn-schema"
-                      onClick={() => {
-                        rememberOverlayTrigger();
-                        setViewingVersionSchema(v);
-                      }}
-                    >
-                      View Schema
-                    </button>
-                    {onExportVersion && (
+              <div className={`fb-workspace ${livePreviewSplit ? "with-live-preview" : ""}`}>
+                <aside className="fb-palette" aria-label="Component palette">
+                  <div className="fb-panel-heading">
+                    <h2>Add Fields</h2>
+                    <p>Click or drag onto a section.</p>
+                  </div>
+                  <div className="fb-field-grid">
+                    {FIELD_TYPES.map((type) => (
                       <button
                         type="button"
-                        className="fb-btn-schema"
-                        onClick={() => void onExportVersion(v)}
-                        title={`Export Version ${v.version_number} JSON`}
+                        key={type}
+                        draggable
+                        onDragStart={(event) => {
+                          event.dataTransfer?.setData("application/x-fb-new-field", type);
+                          event.dataTransfer?.setData("text/plain", type);
+                        }}
+                        onClick={() => addField(type)}
+                        aria-label={`Add ${FIELD_LABELS[type]} field`}
+                        title={`${FIELD_DESCRIPTIONS[type]} (${FIELD_EXAMPLES[type]})`}
                       >
-                        Export JSON
+                        <FieldGlyph type={type} />
+                        <div className="fb-palette-card-text">
+                          <span>{FIELD_LABELS[type]}</span>
+                          <small>{FIELD_DESCRIPTIONS[type]}</small>
+                        </div>
                       </button>
+                    ))}
+                  </div>
+                  <div className="fb-structure">
+                    <h3>Structure</h3>
+                    <button type="button" onClick={() => addSection("header")}>
+                      ＋ Header section
+                    </button>
+                    <button
+                      type="button"
+                      disabled={activeTab?.type !== "form"}
+                      onClick={() => addSection("tab")}
+                    >
+                      ＋ Form section
+                    </button>
+                    <button type="button" onClick={openAddTab}>
+                      ＋ Tab
+                    </button>
+                  </div>
+                  <div className="fb-palette-help">
+                    Click a section (or drag a field directly into one) to add questions, totals, or line-item grids.
+                  </div>
+                </aside>
+
+                <main className="fb-canvas">
+                  <div className="fb-canvas-title">
+                    <div>
+                      <h2>Form layout</h2>
+                      <p>Organize header sections, tabs, and fields.</p>
+                    </div>
+                    <div className="fb-canvas-toolbar-actions">
+                      <button
+                        type="button"
+                        aria-pressed={livePreviewSplit}
+                        onClick={() => setLivePreviewSplit((prev) => !prev)}
+                      >
+                        {livePreviewSplit ? "Hide Live Preview" : "Live Preview"}
+                      </button>
+                      <button type="button" onClick={openAddTab}>
+                        ＋ Add Tab
+                      </button>
+                    </div>
+                  </div>
+                  <section
+                    className={`fb-header-card ${selection.kind === "header" ? "is-selected" : ""}`}
+                    onClick={() => setSelection({ kind: "header" })}
+                  >
+                    <div className="fb-card-title">
+                      <div>
+                        <strong>Header / Main information</strong>
+                        <span>{schema.header.columns ?? 1} column layout</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          addSection("header");
+                        }}
+                      >
+                        ＋ Section
+                      </button>
+                    </div>
+                    {schema.header.sections.length === 0 ? (
+                      <div className="fb-empty">
+                        No header sections. Add a section to begin.
+                      </div>
+                    ) : (
+                      <div
+                        className="fb-section-grid"
+                        style={{
+                          gridTemplateColumns: `repeat(${schema.header.columns ?? 1}, minmax(0, 1fr))`,
+                        }}
+                      >
+                        {schema.header.sections.map((section) => (
+                          <SectionCard
+                            key={section.id}
+                            section={section}
+                            selected={
+                              selection.kind === "section" &&
+                              selection.sectionId === section.id
+                            }
+                            onSelect={() =>
+                              setSelection({
+                                kind: "section",
+                                area: "header",
+                                sectionId: section.id,
+                              })
+                            }
+                            onFieldSelect={(fieldId) =>
+                              setSelection({
+                                kind: "field",
+                                area: "header",
+                                fieldId,
+                                sectionId: section.id,
+                              })
+                            }
+                            onMove={(direction) =>
+                              reorderSection("header", section.id, direction)
+                            }
+                            onRemove={() => removeSection("header", section.id)}
+                            selectedFieldId={
+                              selection.kind === "field" ? selection.fieldId : undefined
+                            }
+                            area="header"
+                            onDropNewField={(type, beforeFieldId) =>
+                              addField(type, {
+                                area: "header",
+                                sectionId: section.id,
+                                beforeFieldId,
+                              })
+                            }
+                            onDropMoveField={(source, beforeFieldId) =>
+                              update(
+                                moveFieldBetweenSections(schema, source, {
+                                  area: "header",
+                                  sectionId: section.id,
+                                  beforeFieldId,
+                                }),
+                              )
+                            }
+                          />
+                        ))}
+                      </div>
                     )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  )}
-      </>
+                  </section>
+
+                  <div
+                    className="fb-tabstrip"
+                    role="tablist"
+                    aria-label="Configured tabs"
+                  >
+                    {schema.tabs.map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={tab.id === activeTab?.id}
+                        onClick={() => {
+                          setActiveTabId(tab.id);
+                          setSelection({ kind: "tab", tabId: tab.id });
+                        }}
+                      >
+                        {tab.title}
+                        <small>{TAB_LABELS[tab.type]}</small>
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className="fb-add-tab"
+                      aria-label="Add tab"
+                      onClick={openAddTab}
+                    >
+                      ＋
+                    </button>
+                  </div>
+
+                  <section className="fb-tab-canvas" aria-label="Active tab canvas">
+                    {!activeTab && (
+                      <div className="fb-empty fb-large-empty">
+                        No tabs configured. Add a tab to continue.
+                      </div>
+                    )}
+                    {activeTab && (
+                      <ActiveTabCanvas
+                        tab={activeTab}
+                        selection={selection}
+                        onSelectTab={() =>
+                          setSelection({ kind: "tab", tabId: activeTab.id })
+                        }
+                        onSelectSection={(sectionId) =>
+                          setSelection({
+                            kind: "section",
+                            area: "tab",
+                            sectionId,
+                            tabId: activeTab.id,
+                          })
+                        }
+                        onSelectField={(fieldId, sectionId) =>
+                          setSelection({
+                            kind: "field",
+                            area: activeTab.type === "details" ? "details" : "tab",
+                            fieldId,
+                            sectionId,
+                            tabId: activeTab.id,
+                          })
+                        }
+                        onAddSection={() => addSection("tab")}
+                        onMoveSection={(id, direction) =>
+                          reorderSection("tab", id, direction, activeTab.id)
+                        }
+                        onRemoveSection={(id) => removeSection("tab", id, activeTab.id)}
+                        onDropNewField={(type, sectionId, beforeFieldId) =>
+                          addField(type, {
+                            area: activeTab.type === "details" ? "details" : "tab",
+                            tabId: activeTab.id,
+                            sectionId,
+                            beforeFieldId,
+                          })
+                        }
+                        onDropMoveField={(source, targetSectionId, beforeFieldId) =>
+                          update(
+                            moveFieldBetweenSections(schema, source, {
+                              area: "tab",
+                              tabId: activeTab.id,
+                              sectionId: targetSectionId,
+                              beforeFieldId,
+                            }),
+                          )
+                        }
+                      />
+                    )}
+                  </section>
+                </main>
+
+                {livePreviewSplit && (
+                  <aside className="fb-live-preview-pane" aria-label="Live form preview">
+                    <div className="fb-live-preview-head">
+                      <strong>Live Preview</strong>
+                      <button
+                        type="button"
+                        className="fb-btn-subtle"
+                        onClick={() => setLivePreviewSplit(false)}
+                      >
+                        Close
+                      </button>
+                    </div>
+                    <FormRenderer
+                      schema={schema}
+                      mode="preview"
+                      lookupProvider={lookupProvider ?? (async () => [])}
+                    />
+                  </aside>
+                )}
+
+                <aside className="fb-properties" aria-label="Properties panel">
+                  <div className="fb-panel-heading">
+                    <h2>Properties</h2>
+                    <p>Configure the selected schema item.</p>
+                  </div>
+                  {selection.kind === "header" && (
+                    <HeaderProperties schema={schema} update={update} />
+                  )}
+                  {selection.kind === "section" && selectedSection && (
+                    <SectionProperties
+                      section={selectedSection}
+                      area={selection.area}
+                      allSectionKeys={allSectionKeys}
+                      isLocked={isFormLocked}
+                      onChange={(changes) =>
+                        update(
+                          updateSection(
+                            schema,
+                            selection.area,
+                            selection.sectionId,
+                            (section) => ({ ...section, ...changes }) as typeof section,
+                            selection.tabId,
+                          ),
+                        )
+                      }
+                      onRemove={() =>
+                        removeSection(
+                          selection.area,
+                          selection.sectionId,
+                          selection.tabId,
+                        )
+                      }
+                    />
+                  )}
+                  {selection.kind === "field" && selectedField && (
+                    <FieldProperties
+                      field={selectedField}
+                      details={selection.area === "details"}
+                      dataSources={dataSources}
+                      availableFields={allAvailableFields}
+                      gridColumns={gridColumns}
+                      allFieldKeys={allFieldKeys}
+                      isLocked={isFormLocked}
+                      onChange={mutateField}
+                      onMove={reorderField}
+                      onRemove={removeField}
+                      onCreateMissingField={handleCreateMissingField}
+                    />
+                  )}
+                  {selection.kind === "tab" && selectedTab && (
+                    <TabProperties
+                      tab={selectedTab}
+                      onChange={(changes) => mutateTab(selectedTab.id, changes)}
+                      onMove={(direction) => reorderTab(selectedTab.id, direction)}
+                      onRemove={() => removeTab(selectedTab.id)}
+                    />
+                  )}
+                </aside>
+              </div>
+            </>
+          )}
+
+          {activeModule === "Form Settings" && (
+            <FormSettingsEditor
+              schema={schema}
+              disabled={publishing || saving}
+              onChange={(nextSchema) => {
+                setSchema(nextSchema);
+                onChange?.(nextSchema);
+              }}
+            />
+          )}
+
+          {activeModule === "Workflow" && (
+            <WorkflowEditor
+              schema={schema}
+              disabled={publishing || saving}
+              organizationMembers={organizationMembers}
+              focusStepId={workflowFocusStepId}
+              onChange={(nextSchema) => {
+                setSchema(nextSchema);
+                onChange?.(nextSchema);
+              }}
+            />
+          )}
+
+          {activeModule === "Rules" && (
+            <RulesEditor
+              schema={schema}
+              disabled={publishing || saving}
+              onChange={(nextSchema) => {
+                setSchema(nextSchema);
+                onChange?.(nextSchema);
+              }}
+            />
+          )}
+
+          {activeModule === "List View" && (
+            <ListViewEditor
+              schema={schema}
+              disabled={publishing || saving}
+              onChange={(nextSchema) => {
+                setSchema(nextSchema);
+                onChange?.(nextSchema);
+              }}
+            />
+          )}
+
+          {activeModule === "Versions" && (
+            <div className="fb-versions-view">
+              <div className="fb-versions-header">
+                <div>
+                  <h2>Version History</h2>
+                  <p>
+                    Published versions are permanent and immutable. Previous submissions reference their creation version.
+                  </p>
+                </div>
+                <div className="fb-versions-actions">
+                  {onLoadVersions && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setLoadingVersions(true);
+                        try {
+                          const list = await onLoadVersions();
+                          setLoadedVersions(list);
+                        } catch (err) {
+                          setNotice(
+                            err instanceof Error
+                              ? `Failed to refresh versions: ${err.message}`
+                              : "Failed to refresh versions.",
+                          );
+                        } finally {
+                          setLoadingVersions(false);
+                        }
+                      }}
+                      disabled={loadingVersions}
+                    >
+                      {loadingVersions ? "Refreshing…" : "↻ Refresh"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="fb-primary"
+                    onClick={() => setActiveModule("Design")}
+                  >
+                    Back to Design
+                  </button>
+                </div>
+              </div>
+
+              {loadingVersions ? (
+                <div className="fb-versions-empty" role="status">
+                  Loading version history…
+                </div>
+              ) : loadedVersions.length === 0 ? (
+                <div className="fb-versions-empty">
+                  <p>No versions recorded yet for this form.</p>
+                  <p className="fb-text-muted">
+                    Once published, form versions and historical snapshots will appear here.
+                  </p>
+                </div>
+              ) : (
+                <div className="fb-versions-table-container">
+                  <table className="fb-versions-table">
+                    <thead>
+                      <tr>
+                        <th>Version</th>
+                        <th>Status</th>
+                        <th>Release Date</th>
+                        <th>Author / Publisher</th>
+                        <th>Change Note</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {loadedVersions.map((v) => (
+                        <tr key={v.id}>
+                          <td className="fb-version-num">v{v.version_number}</td>
+                          <td>
+                            <span
+                              className={`fb-status-badge fb-status-${v.status}`}
+                            >
+                              {v.status}
+                            </span>
+                          </td>
+                          <td className="fb-version-date">
+                            {v.published_at
+                              ? new Date(v.published_at).toLocaleString()
+                              : v.created_at
+                                ? new Date(v.created_at).toLocaleString()
+                                : "—"}
+                          </td>
+                          <td className="fb-version-author">
+                            {v.published_by || v.created_by || "System"}
+                          </td>
+                          <td className="fb-version-note">
+                            {v.change_note ? (
+                              v.change_note
+                            ) : (
+                              <span className="fb-muted-dash">—</span>
+                            )}
+                          </td>
+                          <td className="fb-version-actions-cell">
+                            <button
+                              type="button"
+                              className="fb-btn-preview-version"
+                              onClick={() => {
+                                setPreviewingPublishedVersion(v);
+                                setPreviewPublishedModalOpen(true);
+                              }}
+                              title={`Preview Version ${v.version_number}`}
+                            >
+                              ▷ Preview
+                            </button>
+                            <button
+                              type="button"
+                              className="fb-btn-schema"
+                              onClick={() => {
+                                rememberOverlayTrigger();
+                                setViewingVersionSchema(v);
+                              }}
+                            >
+                              View Schema
+                            </button>
+                            {onExportVersion && (
+                              <button
+                                type="button"
+                                className="fb-btn-schema"
+                                onClick={() => void onExportVersion(v)}
+                                title={`Export Version ${v.version_number} JSON`}
+                              >
+                                Export JSON
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </>
       )}
 
       {addTabOpen && (
@@ -2500,7 +2499,7 @@ function ActiveTabCanvas({
                         type="button"
                         className={
                           selection.kind === "field" &&
-                          selection.fieldId === column.id
+                            selection.fieldId === column.id
                             ? "is-selected"
                             : ""
                         }
@@ -3127,10 +3126,10 @@ function FieldProperties({
   const selectedDataSource =
     field.type === "lookup"
       ? activeDataSources.find(
-          (ds) =>
-            ds.key === field.lookupConfig?.targetEntity ||
-            (ds.id && ds.id === field.lookupConfig?.targetEntity),
-        )
+        (ds) =>
+          ds.key === field.lookupConfig?.targetEntity ||
+          (ds.id && ds.id === field.lookupConfig?.targetEntity),
+      )
       : undefined;
   return (
     <div className="fb-property-form">

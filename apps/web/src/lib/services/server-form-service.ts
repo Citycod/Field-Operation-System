@@ -5,6 +5,7 @@ import { SupabaseFormRepository } from "@/lib/repositories/supabase/supabase-for
 import { SupabaseMembershipRepository } from "@/lib/repositories/supabase/supabase-membership-repository";
 import { SupabaseSubmissionRepository } from "@/lib/repositories/supabase/supabase-submission-repository";
 import { SupabaseApprovalRepository } from "@/lib/repositories/supabase/supabase-approval-repository";
+import { createServerAuditLogWriter } from "@/lib/repositories/supabase/supabase-server-audit-writer";
 import { FormService } from "./form-service";
 import { SubmissionService } from "./submission-service";
 import { ApprovalService } from "./approval-service";
@@ -28,6 +29,7 @@ export async function authenticatedFormService() {
       new SupabaseFormRepository(repositoryClient),
       new SupabaseMembershipRepository(repositoryClient),
       new SupabaseSubmissionRepository(repositoryClient),
+      createServerAuditLogWriter(),
     ),
   };
 }
@@ -47,6 +49,7 @@ export async function authenticatedSubmissionService() {
       new SupabaseSubmissionRepository(repositoryClient),
       new SupabaseMembershipRepository(repositoryClient),
       new SupabaseApprovalRepository(repositoryClient),
+      createServerAuditLogWriter(),
     ),
   };
 }
@@ -82,5 +85,11 @@ export function publicSubmissionService() {
   const formRepo = new SupabaseFormRepository(repositoryClient);
   const submissionRepo = new SupabaseSubmissionRepository(repositoryClient);
   const approvalRepo = new SupabaseApprovalRepository(repositoryClient);
-  return new SubmissionService(formRepo, submissionRepo, undefined, approvalRepo);
+  return new SubmissionService(
+    formRepo,
+    submissionRepo,
+    undefined,
+    approvalRepo,
+    createServerAuditLogWriter(repositoryClient),
+  );
 }
