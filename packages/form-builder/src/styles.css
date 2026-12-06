@@ -115,7 +115,7 @@
 .fb-notice {
   background: #e6f3ff;
   border-bottom: 1px solid #cfe1ff;
-  color: #245c3c;
+  color: #0f43c2;
   padding: 8px 24px;
 }
 .fb-validation {
@@ -220,7 +220,7 @@
   width: 100%;
 }
 .fb-structure button:hover {
-  background: #eff6f2;
+  background: #e6f3ff;
   color: var(--fb-blue-dark);
 }
 .fb-structure button:disabled {
@@ -260,7 +260,7 @@
 }
 .fb-header-card.is-selected,
 .fb-section-card.is-selected {
-  border-color: #3aa36d;
+  border-color: #1d5bf0;
   box-shadow: inset 3px 0 var(--fb-blue);
 }
 .fb-card-title,
@@ -694,7 +694,7 @@
   background: white;
   border: 0;
   border-radius: 3px;
-  color: #143526;
+  color: #0a1640;
   padding: 7px 13px;
 }
 .fb-preview-body {
@@ -845,7 +845,7 @@
   color: white;
 }
 .fb-actions .fb-btn-publish:hover {
-  background: #064e2b;
+  background: #0f43c2;
 }
 
 .fb-versions-view {
@@ -1194,7 +1194,7 @@
   margin-bottom: 2px;
 }
 .fb-policy-callout p {
-  color: #1e3a29;
+  color: #0a1640;
   font-size: 12px;
   margin: 0;
 }
@@ -1400,7 +1400,7 @@
   background: #f8fafc;
 }
 .fb-rule-item.selected {
-  background: #f0fdf4;
+  background: #e6f3ff;
   border-left: 3px solid var(--fb-blue);
 }
 .fb-rule-item-main {
@@ -1438,7 +1438,7 @@
 }
 .fb-badge-toggle.active {
   background: #dcfce7;
-  color: #15803d;
+  color: #0f43c2;
 }
 .fb-badge-toggle.inactive {
   background: #f1f5f9;
@@ -1509,7 +1509,7 @@
 }
 .fb-logic-tag {
   background: #dcfce7;
-  color: #166534;
+  color: #0f43c2;
   font-size: 11px;
   font-weight: 800;
   padding: 2px 7px;
@@ -1592,7 +1592,7 @@
   transition: all 0.15s ease;
 }
 .fb-btn-add-clause:hover:not(:disabled) {
-  background: #f0fdf4;
+  background: #e6f3ff;
   border-color: var(--fb-blue);
 }
 .fb-rule-warning {
@@ -1800,7 +1800,7 @@
 
 .fb-col-item-row.fb-selected {
   border-color: var(--fb-blue);
-  background: #f0fdf4;
+  background: #e6f3ff;
 }
 
 .fb-col-item-row.fb-hidden-col {
@@ -1939,7 +1939,7 @@
   font-size: 11px;
   font-weight: 600;
   color: var(--fb-blue);
-  background: #f0fdf4;
+  background: #e6f3ff;
   padding: 3px 8px;
   border-radius: 3px;
   text-align: center;
@@ -2170,7 +2170,7 @@
 
 .fb-chip-yes {
   background: #dcfce7;
-  color: #166534;
+  color: #0f43c2;
 }
 
 .fb-chip-no {
@@ -2194,7 +2194,7 @@
 
 .fb-status-submitted {
   background: #dcfce7;
-  color: #166534;
+  color: #0f43c2;
 }
 
 .fb-status-pending {
@@ -2293,8 +2293,8 @@
 
 .fb-btn-share {
   background: #ffffff;
-  border: 1px solid #0f766e;
-  color: #0f766e;
+  border: 1px solid #1d5bf0;
+  color: #1d5bf0;
   font-weight: 600;
   font-size: 12px;
   padding: 6px 12px;
@@ -2314,7 +2314,7 @@
 .fb-btn-preview-version {
   background: #f1f5f9;
   border: 1px solid #cbd5e1;
-  color: #0f766e;
+  color: #1d5bf0;
   font-weight: 600;
   font-size: 11px;
   padding: 3px 8px;
@@ -2383,8 +2383,8 @@
 }
 
 .fb-badge-published {
-  background: #ecfdf5;
-  color: #065f46;
+  background: #e6f3ff;
+  color: #0f43c2;
   font-size: 11px;
   font-weight: 700;
   padding: 2px 8px;
@@ -2522,8 +2522,8 @@
   letter-spacing: 0.03em;
 }
 .fb-status-pill.status-public {
-  background: #ecfdf5;
-  color: #065f46;
+  background: #e6f3ff;
+  color: #0f43c2;
   border: 1px solid #a7f3d0;
 }
 .fb-status-pill.status-private {
@@ -2568,7 +2568,7 @@
   margin-top: 3px;
   width: 16px;
   height: 16px;
-  accent-color: #047857;
+  accent-color: #1d5bf0;
 }
 
 .fb-share-toggle-text strong {
@@ -2611,7 +2611,7 @@
 }
 
 .fb-btn-copy {
-  background: #047857;
+  background: #1d5bf0;
   color: #ffffff;
   border: none;
   border-radius: 4px;
@@ -2623,10 +2623,10 @@
   transition: all 0.15s ease-in-out;
 }
 .fb-btn-copy:hover {
-  background: #065f46;
+  background: #0f43c2;
 }
 .fb-btn-copy.copied {
-  background: #059669;
+  background: #1d5bf0;
 }
 
 .fb-share-actions-row {
@@ -2660,15 +2660,15 @@
   padding: 8px 14px;
   border-radius: 4px;
   background: #ffffff;
-  border: 1px solid #047857;
-  color: #047857;
+  border: 1px solid #1d5bf0;
+  color: #1d5bf0;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.15s ease-in-out;
 }
 .fb-btn-native-share:hover {
-  background: #ecfdf5;
+  background: #e6f3ff;
 }
 
 .fb-share-meta-box {
@@ -2917,7 +2917,7 @@
 }
 
 .fb-wf-step-card.type-start {
-  border-left-color: #0f766e;
+  border-left-color: #1d5bf0;
 }
 .fb-wf-step-card.type-condition {
   border-left-color: #b45309;
@@ -2931,12 +2931,12 @@
 
 .fb-wf-step-card.is-selected {
   border-color: var(--fb-blue);
-  box-shadow: 0 0 0 2px rgba(8, 120, 62, 0.16);
+  box-shadow: 0 0 0 2px rgba(29, 91, 240, 0.16);
 }
 
 .fb-wf-step-card.is-simulated {
-  background: #f0fdf4;
-  border-color: #16a34a;
+  background: #e6f3ff;
+  border-color: #1d5bf0;
 }
 
 .fb-wf-step-top {
@@ -3026,9 +3026,9 @@
 }
 
 .fb-wf-edge-pill.tone-approved {
-  background: #ecfdf5;
+  background: #e6f3ff;
   border-color: #a7f3d0;
-  color: #065f46;
+  color: #0f43c2;
 }
 
 .fb-wf-edge-pill.tone-rejected {
@@ -3613,8 +3613,8 @@
   font-size: 12px;
 }
 .fb-formula-status.valid {
-  background: #f0fdf4;
-  color: #166534;
+  background: #e6f3ff;
+  color: #0f43c2;
   border: 1px solid #bbf7d0;
 }
 .fb-formula-status.invalid {
@@ -3793,7 +3793,7 @@
 }
 .fb-validation-pill.is-valid {
   background: var(--fb-blue-soft);
-  border-color: #b7e1ca;
+  border-color: #cfe1ff;
   color: var(--fb-blue-dark);
 }
 .fb-validation-pill.is-error {

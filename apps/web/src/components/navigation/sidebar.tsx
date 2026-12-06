@@ -104,7 +104,7 @@ export function Sidebar({
       {/* Brand Header */}
       <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between shrink-0">
         <div className="flex items-center space-x-3">
-          <div className="h-8 w-8 rounded-lg bg-emerald-600 flex items-center justify-center text-white font-bold text-base shadow-sm">
+          <div className="h-8 w-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-base shadow-sm">
             F
           </div>
           <div>
@@ -164,14 +164,14 @@ export function Sidebar({
                   onClick={onNavigate}
                   className={`flex items-center px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
                     isActive
-                      ? "bg-emerald-600/15 text-emerald-400 font-semibold border-l-2 border-emerald-500"
+                      ? "bg-blue-600/15 text-blue-400 font-semibold border-l-2 border-blue-500"
                       : item.highlight
-                        ? "text-emerald-300 hover:bg-slate-900 font-medium"
+                        ? "text-blue-300 hover:bg-slate-900 font-medium"
                         : "text-slate-300 hover:bg-slate-900 hover:text-white"
                   }`}
                 >
                   <Icon
-                    className={`w-4 h-4 mr-2.5 shrink-0 ${isActive ? "text-emerald-400" : "text-slate-400"}`}
+                    className={`w-4 h-4 mr-2.5 shrink-0 ${isActive ? "text-blue-400" : "text-slate-400"}`}
                   />
                   <span>{item.label}</span>
                 </Link>
@@ -184,7 +184,7 @@ export function Sidebar({
       {/* Footer Meta */}
       <div className="px-3 py-2.5 border-t border-slate-800 text-[11px] text-slate-400 flex items-center justify-between shrink-0">
         <span>Multi-Tenant Active</span>
-        <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+        <span className="h-2 w-2 rounded-full bg-blue-500 animate-pulse" />
       </div>
     </aside>
   );

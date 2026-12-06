@@ -288,7 +288,7 @@ export default function BusinessOnboardingPage() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-950">
         <div className="flex items-center space-x-3 rounded-lg border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <Loader2 className="h-5 w-5 animate-spin text-emerald-600" />
+          <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
           <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
             Loading workspace onboarding…
           </span>
@@ -325,7 +325,7 @@ export default function BusinessOnboardingPage() {
       <header className="border-b border-slate-200 bg-white px-6 py-3 dark:border-slate-800 dark:bg-slate-900">
         <div className="mx-auto flex max-w-5xl items-center justify-between">
           <div className="flex items-center space-x-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded bg-emerald-700 text-white font-bold text-xs">
+            <div className="flex h-8 w-8 items-center justify-center rounded bg-blue-700 text-white font-bold text-xs">
               <Building2 className="h-4 w-4" />
             </div>
             <div>
@@ -349,7 +349,7 @@ export default function BusinessOnboardingPage() {
             <div
               className={`flex items-center space-x-2 ${
                 step === 1
-                  ? "text-emerald-700 dark:text-emerald-400"
+                  ? "text-blue-700 dark:text-blue-400"
                   : step > 1
                     ? "text-slate-700 dark:text-slate-300"
                     : "text-slate-400"
@@ -358,13 +358,13 @@ export default function BusinessOnboardingPage() {
               <div
                 className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] ${
                   step === 1
-                    ? "bg-emerald-700 text-white"
+                    ? "bg-blue-700 text-white"
                     : step > 1
                       ? "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
                       : "bg-slate-100 text-slate-400 dark:bg-slate-800"
                 }`}
               >
-                {step > 1 ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : "1"}
+                {step > 1 ? <CheckCircle2 className="h-4 w-4 text-blue-600" /> : "1"}
               </div>
               <span>1. Organization Details</span>
             </div>
@@ -372,7 +372,7 @@ export default function BusinessOnboardingPage() {
             <div
               className={`flex items-center space-x-2 ${
                 step === 2
-                  ? "text-emerald-700 dark:text-emerald-400"
+                  ? "text-blue-700 dark:text-blue-400"
                   : step > 2
                     ? "text-slate-700 dark:text-slate-300"
                     : "text-slate-400"
@@ -381,13 +381,13 @@ export default function BusinessOnboardingPage() {
               <div
                 className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] ${
                   step === 2
-                    ? "bg-emerald-700 text-white"
+                    ? "bg-blue-700 text-white"
                     : step > 2
                       ? "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
                       : "bg-slate-100 text-slate-400 dark:bg-slate-800"
                 }`}
               >
-                {step > 2 ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : "2"}
+                {step > 2 ? <CheckCircle2 className="h-4 w-4 text-blue-600" /> : "2"}
               </div>
               <span>2. Team Invitations</span>
             </div>
@@ -395,14 +395,14 @@ export default function BusinessOnboardingPage() {
             <div
               className={`flex items-center space-x-2 ${
                 step === 3
-                  ? "text-emerald-700 dark:text-emerald-400"
+                  ? "text-blue-700 dark:text-blue-400"
                   : "text-slate-400"
               }`}
             >
               <div
                 className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] ${
                   step === 3
-                    ? "bg-emerald-700 text-white"
+                    ? "bg-blue-700 text-white"
                     : "bg-slate-100 text-slate-400 dark:bg-slate-800"
                 }`}
               >
@@ -558,7 +558,7 @@ export default function BusinessOnboardingPage() {
                   <select
                     value={timezone}
                     onChange={(e) => setTimezone(e.target.value)}
-                    className="mt-1 flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 py-1 text-xs shadow-sm focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                    className="mt-1 flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 py-1 text-xs shadow-sm focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
                   >
                     <option value="UTC">UTC (Coordinated Universal Time)</option>
                     <option value="America/New_York">America/New_York (EST/EDT)</option>
@@ -580,7 +580,7 @@ export default function BusinessOnboardingPage() {
                   <select
                     value={currencyCode}
                     onChange={(e) => setCurrencyCode(e.target.value)}
-                    className="mt-1 flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 py-1 text-xs shadow-sm focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                    className="mt-1 flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 py-1 text-xs shadow-sm focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
                   >
                     <option value="USD">USD ($ - US Dollar)</option>
                     <option value="EUR">EUR (€ - Euro)</option>
@@ -599,7 +599,7 @@ export default function BusinessOnboardingPage() {
                   variant="primary"
                   size="sm"
                   disabled={isSavingProfile}
-                  className="bg-emerald-700 font-semibold text-white hover:bg-emerald-800"
+                  className="bg-blue-700 font-semibold text-white hover:bg-blue-800"
                 >
                   {isSavingProfile ? (
                     <>
@@ -637,7 +637,7 @@ export default function BusinessOnboardingPage() {
               )}
 
               {inviteSuccessMsg && (
-                <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
+                <div className="mb-4 rounded-md border border-blue-200 bg-blue-50 p-3 text-xs text-blue-800 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-200">
                   {inviteSuccessMsg}
                 </div>
               )}
@@ -664,7 +664,7 @@ export default function BusinessOnboardingPage() {
                   <select
                     value={newInviteRole}
                     onChange={(e) => setNewInviteRole(e.target.value as InvitationRole)}
-                    className="mt-1 flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 py-1 text-xs shadow-sm focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                    className="mt-1 flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 py-1 text-xs shadow-sm focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
                   >
                     <option value="employee">Employee</option>
                     <option value="manager">Manager</option>
@@ -676,7 +676,7 @@ export default function BusinessOnboardingPage() {
                   variant="primary"
                   size="sm"
                   disabled={isSendingInvite || !newInviteEmail.trim()}
-                  className="bg-emerald-700 font-semibold text-white hover:bg-emerald-800 shrink-0"
+                  className="bg-blue-700 font-semibold text-white hover:bg-blue-800 shrink-0"
                 >
                   {isSendingInvite ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -771,7 +771,7 @@ export default function BusinessOnboardingPage() {
                 variant="primary"
                 size="sm"
                 onClick={() => setStep(3)}
-                className="bg-emerald-700 font-semibold text-white hover:bg-emerald-800 text-xs"
+                className="bg-blue-700 font-semibold text-white hover:bg-blue-800 text-xs"
               >
                 Continue to Final Review <ArrowRight className="ml-1 h-3.5 w-3.5" />
               </Button>
@@ -848,7 +848,7 @@ export default function BusinessOnboardingPage() {
                     size="sm"
                     disabled={isCompleting}
                     onClick={() => void handleCompleteOnboarding()}
-                    className="bg-emerald-700 font-semibold text-white hover:bg-emerald-800 text-xs px-5 py-2"
+                    className="bg-blue-700 font-semibold text-white hover:bg-blue-800 text-xs px-5 py-2"
                   >
                     {isCompleting ? (
                       <>

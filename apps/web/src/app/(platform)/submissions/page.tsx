@@ -249,7 +249,7 @@ function SubmissionsContent() {
       <header className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <Inbox className="h-5 w-5 text-emerald-700" />
+            <Inbox className="h-5 w-5 text-blue-700" />
             <h1 className="text-xl font-bold text-slate-900">Form Submissions</h1>
           </div>
           <p className="mt-1 text-xs text-slate-500">
@@ -309,7 +309,7 @@ function SubmissionsContent() {
               setPage(1);
             }}
             placeholder="Search reference number..."
-            className="w-full rounded border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-hidden focus:ring-1 focus:ring-emerald-600"
+            className="w-full rounded border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-hidden focus:ring-1 focus:ring-blue-600"
           />
         </div>
 
@@ -321,7 +321,7 @@ function SubmissionsContent() {
               setFormFilter(e.target.value);
               setPage(1);
             }}
-            className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-emerald-600 focus:outline-hidden focus:ring-1 focus:ring-emerald-600"
+            className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-blue-600 focus:outline-hidden focus:ring-1 focus:ring-blue-600"
           >
             <option value="">All Forms</option>
             {formsList.map((f) => (
@@ -340,7 +340,7 @@ function SubmissionsContent() {
               setStatusFilter(e.target.value);
               setPage(1);
             }}
-            className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-emerald-600 focus:outline-hidden focus:ring-1 focus:ring-emerald-600"
+            className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-blue-600 focus:outline-hidden focus:ring-1 focus:ring-blue-600"
           >
             <option value="">All Statuses</option>
             <option value="submitted">Submitted</option>
@@ -362,7 +362,7 @@ function SubmissionsContent() {
               setDateFrom(e.target.value);
               setPage(1);
             }}
-            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-emerald-600 focus:outline-hidden focus:ring-1 focus:ring-emerald-600"
+            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-blue-600 focus:outline-hidden focus:ring-1 focus:ring-blue-600"
             title="Date from"
           />
           <span className="text-xs text-slate-400">to</span>
@@ -373,7 +373,7 @@ function SubmissionsContent() {
               setDateTo(e.target.value);
               setPage(1);
             }}
-            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-emerald-600 focus:outline-hidden focus:ring-1 focus:ring-emerald-600"
+            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-blue-600 focus:outline-hidden focus:ring-1 focus:ring-blue-600"
             title="Date to"
           />
         </div>
@@ -451,7 +451,7 @@ function SubmissionsContent() {
               {loading && submissions.length === 0 && (
                 <tr>
                   <td colSpan={6} className="p-8 text-center text-slate-500">
-                    <RefreshCw className="mx-auto h-5 w-5 animate-spin text-emerald-700 mb-2" />
+                    <RefreshCw className="mx-auto h-5 w-5 animate-spin text-blue-700 mb-2" />
                     Loading submissions…
                   </td>
                 </tr>
@@ -524,7 +524,7 @@ function SubmissionsContent() {
                           e.stopPropagation();
                           setSelectedSubmissionId(sub.id);
                         }}
-                        className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 hover:border-emerald-300"
+                        className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 hover:border-blue-300"
                         title="View submission details"
                       >
                         <Eye className="h-3 w-3" />
@@ -556,7 +556,7 @@ function SubmissionsContent() {
                     setPageSize(Number(e.target.value));
                     setPage(1);
                   }}
-                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-xs text-slate-700 focus:border-emerald-600 focus:outline-hidden"
+                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-xs text-slate-700 focus:border-blue-600 focus:outline-hidden"
                 >
                   <option value={10}>10</option>
                   <option value={20}>20</option>

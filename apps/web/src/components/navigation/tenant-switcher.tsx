@@ -33,7 +33,7 @@ export function TenantSwitcher() {
         className="flex items-center justify-between w-full px-3 py-2 text-left bg-slate-900 text-slate-100 rounded-md border border-slate-800 hover:bg-slate-800 transition-colors text-xs font-medium"
       >
         <div className="flex items-center space-x-2 truncate">
-          <Building2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <Building2 className="w-4 h-4 text-blue-400 shrink-0" />
           <span className="truncate">
             {activeOrganization?.name || "Select Organization"}
           </span>
@@ -59,13 +59,13 @@ export function TenantSwitcher() {
               onClick={() => handleSelectOrg(org)}
               className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between transition-colors ${
                 org.id === activeOrganization?.id
-                  ? "bg-emerald-950/60 text-emerald-300 font-semibold"
+                  ? "bg-blue-950/60 text-blue-300 font-semibold"
                   : "text-slate-300 hover:bg-slate-800"
               }`}
             >
               <span className="truncate">{org.name}</span>
               {org.id === activeOrganization?.id && (
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shrink-0 ml-2" />
+                <span className="h-1.5 w-1.5 rounded-full bg-blue-400 shrink-0 ml-2" />
               )}
             </button>
           ))}

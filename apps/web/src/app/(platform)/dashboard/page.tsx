@@ -133,13 +133,13 @@ export default function DashboardPage() {
             <span className="text-xs font-semibold text-slate-500">
               Organization
             </span>
-            <Building2 className="h-4 w-4 text-emerald-700" />
+            <Building2 className="h-4 w-4 text-blue-700" />
           </div>
           <div className="mt-2 truncate text-base font-bold text-slate-900 dark:text-slate-100">
             {activeOrganization?.name ?? "—"}
           </div>
           <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+            <ShieldCheck className="h-3.5 w-3.5 text-blue-600" />
             <span className="capitalize">
               {currentRole ? currentRole.replace("_", " ") : "Member"}
             </span>
@@ -151,7 +151,7 @@ export default function DashboardPage() {
             <span className="text-xs font-semibold text-slate-500">
               Total Forms
             </span>
-            <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
+            <FileSpreadsheet className="h-4 w-4 text-blue-700" />
           </div>
           <div className="mt-2 text-2xl font-bold text-slate-900 dark:text-slate-100">
             {state === "ready" ? metrics.total : "—"}
@@ -181,7 +181,7 @@ export default function DashboardPage() {
             <span className="text-xs font-semibold text-slate-500">
               Published Forms
             </span>
-            <span className="h-2 w-2 rounded-full bg-emerald-600" />
+            <span className="h-2 w-2 rounded-full bg-blue-600" />
           </div>
           <div className="mt-2 text-2xl font-bold text-slate-900 dark:text-slate-100">
             {state === "ready" ? metrics.published : "—"}
@@ -205,7 +205,7 @@ export default function DashboardPage() {
             </h2>
             <Link
               href="/forms"
-              className="text-xs font-semibold text-emerald-700 hover:underline"
+              className="text-xs font-semibold text-blue-700 hover:underline"
             >
               View all
             </Link>
@@ -236,7 +236,7 @@ export default function DashboardPage() {
               </p>
               <Link
                 href="/forms/new"
-                className="mt-3 inline-flex rounded bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white"
+                className="mt-3 inline-flex rounded bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white"
               >
                 Create Form
               </Link>
@@ -273,7 +273,7 @@ export default function DashboardPage() {
                           className={`inline-flex rounded px-2 py-0.5 text-[11px] font-semibold ${
                             form.draft_version_number
                               ? "bg-amber-100 text-amber-800"
-                              : "bg-emerald-100 text-emerald-800"
+                              : "bg-blue-100 text-blue-800"
                           }`}
                         >
                           {form.draft_version_number
@@ -296,7 +296,7 @@ export default function DashboardPage() {
                       <td className="px-4 py-3 text-right">
                         <Link
                           href={`/forms/${form.id}/builder`}
-                          className="font-semibold text-emerald-700 hover:underline"
+                          className="font-semibold text-blue-700 hover:underline"
                         >
                           {form.draft_version_number
                             ? "Open builder"
@@ -327,7 +327,7 @@ export default function DashboardPage() {
               className="flex items-center justify-between px-4 py-3 text-xs transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50"
             >
               <div className="flex items-center gap-2.5">
-                <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
+                <FileSpreadsheet className="h-4 w-4 text-blue-700" />
                 <span className="font-semibold text-slate-900 dark:text-slate-100">
                   Form Builder
                 </span>
@@ -340,7 +340,7 @@ export default function DashboardPage() {
               className="flex items-center justify-between px-4 py-3 text-xs transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50"
             >
               <div className="flex items-center gap-2.5">
-                <Database className="h-4 w-4 text-emerald-700" />
+                <Database className="h-4 w-4 text-blue-700" />
                 <span className="font-semibold text-slate-900 dark:text-slate-100">
                   Data Sources
                 </span>
@@ -353,7 +353,7 @@ export default function DashboardPage() {
               className="flex items-center justify-between px-4 py-3 text-xs transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50"
             >
               <div className="flex items-center gap-2.5">
-                <CheckSquare className="h-4 w-4 text-emerald-700" />
+                <CheckSquare className="h-4 w-4 text-blue-700" />
                 <span className="font-semibold text-slate-900 dark:text-slate-100">
                   Approvals Workflow
                 </span>
@@ -366,7 +366,7 @@ export default function DashboardPage() {
               className="flex items-center justify-between px-4 py-3 text-xs transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50"
             >
               <div className="flex items-center gap-2.5">
-                <Users className="h-4 w-4 text-emerald-700" />
+                <Users className="h-4 w-4 text-blue-700" />
                 <span className="font-semibold text-slate-900 dark:text-slate-100">
                   Users & Roles
                 </span>

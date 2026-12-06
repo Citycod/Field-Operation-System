@@ -147,7 +147,7 @@ export default function AcceptInvitationPage() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4 dark:bg-slate-950">
         <div className="flex items-center space-x-3 rounded-lg border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <Loader2 className="h-5 w-5 animate-spin text-emerald-600" />
+          <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
           <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
             Verifying invitation details…
           </span>
@@ -173,7 +173,7 @@ export default function AcceptInvitationPage() {
           <div className="mt-6 flex justify-end">
             <Link
               href="/login"
-              className="inline-flex items-center text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+              className="inline-flex items-center text-xs font-semibold text-blue-700 hover:underline dark:text-blue-400"
             >
               Go to sign in <ArrowRight className="ml-1 h-3.5 w-3.5" />
             </Link>
@@ -188,7 +188,7 @@ export default function AcceptInvitationPage() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4 dark:bg-slate-950">
         <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
             <CheckCircle2 className="h-6 w-6" />
           </div>
           <h1 className="mt-4 text-base font-bold text-slate-900 dark:text-slate-100">
@@ -213,7 +213,7 @@ export default function AcceptInvitationPage() {
         {/* Header */}
         <div className="border-b border-slate-200 px-6 py-5 dark:border-slate-800">
           <div className="flex items-center space-x-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-md bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+            <div className="flex h-10 w-10 items-center justify-center rounded-md bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
               <Building2 className="h-5 w-5" />
             </div>
             <div>
@@ -311,14 +311,14 @@ export default function AcceptInvitationPage() {
               </div>
             </div>
           ) : (
-            <div className="rounded-md border border-emerald-200 bg-emerald-50 p-4 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+            <div className="rounded-md border border-blue-200 bg-blue-50 p-4 text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200">
               <div className="flex items-center space-x-2">
-                <ShieldCheck className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+                <ShieldCheck className="h-4 w-4 text-blue-700 dark:text-blue-400" />
                 <p className="font-semibold text-xs">
                   Verified as {user?.email}
                 </p>
               </div>
-              <p className="mt-1 text-[11px] text-emerald-800 dark:text-emerald-300">
+              <p className="mt-1 text-[11px] text-blue-800 dark:text-blue-300">
                 You are ready to join {preview.organization_name} as a {preview.role}.
               </p>
             </div>
@@ -345,7 +345,7 @@ export default function AcceptInvitationPage() {
               size="sm"
               disabled={isAccepting}
               onClick={() => void handleAccept()}
-              className="bg-emerald-700 font-semibold text-white hover:bg-emerald-800"
+              className="bg-blue-700 font-semibold text-white hover:bg-blue-800"
             >
               {isAccepting ? (
                 <>

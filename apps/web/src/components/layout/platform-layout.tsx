@@ -296,7 +296,7 @@ export function PlatformLayout({ children }: { children: React.ReactNode }) {
             <div className="hidden h-4 w-px bg-slate-200 sm:block dark:bg-slate-800" />
 
             <div className="flex items-center space-x-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-700 text-xs font-bold text-white">
+              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-700 text-xs font-bold text-white">
                 <User className="h-4 w-4" />
               </div>
               <div className="hidden text-left xl:block">
@@ -412,7 +412,7 @@ function AccessState({
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
       <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-md bg-emerald-50 text-emerald-700">
+        <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-md bg-blue-50 text-blue-700">
           {icon}
         </div>
         <h1 className="text-lg font-bold text-slate-900">{title}</h1>

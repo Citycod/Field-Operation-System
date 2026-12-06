@@ -87,7 +87,7 @@ export default function ApprovalsPage() {
       <header className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <CheckSquare className="h-5 w-5 text-emerald-700" />
+            <CheckSquare className="h-5 w-5 text-blue-700" />
             <h1 className="text-xl font-bold text-slate-900">
               Approvals Workflow
             </h1>
@@ -137,7 +137,7 @@ export default function ApprovalsPage() {
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter by reference #, form title, or stage..."
             aria-label="Filter pending approvals"
-            className="w-full rounded border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-hidden focus:ring-1 focus:ring-emerald-600"
+            className="w-full rounded border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-hidden focus:ring-1 focus:ring-blue-600"
           />
         </div>
       </div>
@@ -168,7 +168,7 @@ export default function ApprovalsPage() {
           role="status"
           className="rounded-md border border-slate-200 bg-white p-12 text-center text-xs text-slate-500"
         >
-          <RefreshCw className="mx-auto mb-2 h-5 w-5 animate-spin text-emerald-700" />
+          <RefreshCw className="mx-auto mb-2 h-5 w-5 animate-spin text-blue-700" />
           Loading pending approval tasks…
         </div>
       )}
@@ -264,7 +264,7 @@ export default function ApprovalsPage() {
                     </td>
                     <td className="px-4 py-3">
                       <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
-                        <ShieldCheck className="h-3 w-3 text-emerald-700" />
+                        <ShieldCheck className="h-3 w-3 text-blue-700" />
                         {task.stage.assigned_approver_id
                           ? "Assigned to You"
                           : `Role: ${task.stage.assigned_role_key ?? "assigned"}`}
@@ -282,7 +282,7 @@ export default function ApprovalsPage() {
                           e.stopPropagation();
                           setSelectedSubmissionId(task.submission.id);
                         }}
-                        className="inline-flex items-center gap-1 rounded border border-emerald-700 bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-800"
+                        className="inline-flex items-center gap-1 rounded border border-blue-700 bg-blue-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-800"
                       >
                         <Eye className="h-3 w-3" />
                         Review & Decide

@@ -258,7 +258,7 @@ export default function BusinessSignupPage() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-4">
         <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 p-8 shadow-sm space-y-6 text-center">
-          <div className="mx-auto h-12 w-12 rounded-full bg-emerald-50 dark:bg-emerald-950/60 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+          <div className="mx-auto h-12 w-12 rounded-full bg-blue-50 dark:bg-blue-950/60 flex items-center justify-center text-blue-600 dark:text-blue-400">
             <Mail className="h-6 w-6" />
           </div>
           <div className="space-y-2">
@@ -301,7 +301,7 @@ export default function BusinessSignupPage() {
       <div className="max-w-2xl mx-auto space-y-8">
         {/* Brand Header */}
         <div className="text-center space-y-2">
-          <div className="mx-auto h-11 w-11 rounded-lg bg-emerald-600 flex items-center justify-center text-white font-bold text-2xl shadow-sm">
+          <div className="mx-auto h-11 w-11 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-2xl shadow-sm">
             F
           </div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
@@ -316,9 +316,9 @@ export default function BusinessSignupPage() {
 
         {/* Existing Authenticated User Notification Banner */}
         {isAuthenticated && user && (
-          <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-md p-4 flex items-center justify-between text-xs text-emerald-900 dark:text-emerald-200">
+          <div className="bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-md p-4 flex items-center justify-between text-xs text-blue-900 dark:text-blue-200">
             <div className="flex items-center gap-2">
-              <UserCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+              <UserCheck className="h-4 w-4 text-blue-600 shrink-0" />
               <span>
                 Signed in as <strong>{user.email}</strong>. This new workspace will be added to your account.
               </span>
@@ -326,7 +326,7 @@ export default function BusinessSignupPage() {
             <button
               type="button"
               onClick={() => void logout()}
-              className="underline text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 text-xs shrink-0 ml-3"
+              className="underline text-blue-700 dark:text-blue-400 hover:text-blue-800 text-xs shrink-0 ml-3"
             >
               Switch account
             </button>
@@ -347,7 +347,7 @@ export default function BusinessSignupPage() {
                 {generalError.includes("sign in instead") && (
                   <Link
                     href="/login"
-                    className="mt-2 inline-block font-semibold text-emerald-700 underline"
+                    className="mt-2 inline-block font-semibold text-blue-700 underline"
                   >
                     Go to Sign In &rarr;
                   </Link>
@@ -498,7 +498,7 @@ export default function BusinessSignupPage() {
 
             {/* Security Guarantee Notice */}
             <div className="flex items-center gap-2 p-3 bg-slate-50 dark:bg-slate-800/50 rounded-md border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-400">
-              <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+              <ShieldCheck className="h-4 w-4 text-blue-600 shrink-0" />
               <span>
                 Isolated tenant schema with row-level security and strict administrative ownership.
               </span>
@@ -528,7 +528,7 @@ export default function BusinessSignupPage() {
                 Already have an account?{" "}
                 <Link
                   href="/login"
-                  className="font-medium text-emerald-600 hover:text-emerald-700 hover:underline"
+                  className="font-medium text-blue-600 hover:text-blue-700 hover:underline"
                 >
                   Sign in
                 </Link>

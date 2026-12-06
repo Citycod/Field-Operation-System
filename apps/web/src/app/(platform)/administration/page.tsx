@@ -217,7 +217,7 @@ export default function AdministrationPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between bg-white dark:bg-slate-900 p-6 rounded-lg border border-slate-200 dark:border-slate-800 shadow-sm">
         <div className="min-w-0">
           <div className="flex items-center space-x-2">
-            <Building className="w-5 h-5 text-emerald-600 shrink-0" />
+            <Building className="w-5 h-5 text-blue-600 shrink-0" />
             <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100 truncate">
               {activeOrganization?.name || "Workspace Administration"}
             </h1>
@@ -253,7 +253,7 @@ export default function AdministrationPage() {
           onClick={() => setActiveTab("members")}
           className={`pb-3 flex items-center space-x-2 border-b-2 transition-colors ${
             activeTab === "members"
-              ? "border-emerald-600 text-emerald-600 font-bold"
+              ? "border-blue-600 text-blue-600 font-bold"
               : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-300"
           }`}
         >
@@ -266,7 +266,7 @@ export default function AdministrationPage() {
           onClick={() => setActiveTab("audit")}
           className={`pb-3 flex items-center space-x-2 border-b-2 transition-colors ${
             activeTab === "audit"
-              ? "border-emerald-600 text-emerald-600 font-bold"
+              ? "border-blue-600 text-blue-600 font-bold"
               : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-300"
           }`}
         >
@@ -279,7 +279,7 @@ export default function AdministrationPage() {
           onClick={() => setActiveTab("settings")}
           className={`pb-3 flex items-center space-x-2 border-b-2 transition-colors ${
             activeTab === "settings"
-              ? "border-emerald-600 text-emerald-600 font-bold"
+              ? "border-blue-600 text-blue-600 font-bold"
               : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-300"
           }`}
         >
@@ -296,7 +296,7 @@ export default function AdministrationPage() {
         </div>
       )}
       {actionSuccess && (
-        <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-md text-xs text-emerald-700 dark:text-emerald-300 flex items-center space-x-2">
+        <div className="p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-md text-xs text-blue-700 dark:text-blue-300 flex items-center space-x-2">
           <UserCheck className="w-4 h-4 shrink-0" />
           <span>{actionSuccess}</span>
         </div>
@@ -312,7 +312,7 @@ export default function AdministrationPage() {
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 Active Administrators:{" "}
-                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                <span className="font-semibold text-blue-600 dark:text-blue-400">
                   {activeAdminCount}
                 </span>{" "}
                 {activeAdminCount <= 1 && (
@@ -406,7 +406,7 @@ export default function AdministrationPage() {
                           <span
                             className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium capitalize ${
                               member.status === "active"
-                                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                ? "bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
                                 : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
                             }`}
                           >
@@ -514,7 +514,7 @@ export default function AdministrationPage() {
                       <td className="py-3 px-4 font-semibold text-slate-800 dark:text-slate-200">
                         {log.action}
                       </td>
-                      <td className="py-3 px-4 font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
+                      <td className="py-3 px-4 font-mono text-[11px] text-blue-700 dark:text-blue-400">
                         {log.event_type}
                       </td>
                       <td className="py-3 px-4 text-slate-500 font-mono text-[11px] max-w-xs truncate">
@@ -544,7 +544,7 @@ export default function AdministrationPage() {
           <div className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-md border border-slate-200 dark:border-slate-700 space-y-3">
             <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">
               Workspace Status:{" "}
-              <span className="capitalize text-emerald-600 dark:text-emerald-400">
+              <span className="capitalize text-blue-600 dark:text-blue-400">
                 {activeOrganization?.status}
               </span>
             </h3>
@@ -560,7 +560,7 @@ export default function AdministrationPage() {
                   size="sm"
                   onClick={handleReactivation}
                   disabled={actionLoading === "lifecycle"}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs flex items-center space-x-1.5"
+                  className="bg-blue-600 hover:bg-blue-700 text-white text-xs flex items-center space-x-1.5"
                 >
                   <Unlock className="w-3.5 h-3.5" />
                   <span>Reactivate Workspace</span>

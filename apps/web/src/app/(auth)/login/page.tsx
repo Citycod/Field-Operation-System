@@ -56,7 +56,7 @@ export default function LoginPage() {
     <div className="min-h-screen flex items-center justify-center bg-slate-100 dark:bg-slate-950 p-4">
       <div className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 p-6 shadow-md space-y-6">
         <div className="text-center space-y-2">
-          <div className="mx-auto h-10 w-10 rounded-lg bg-emerald-600 flex items-center justify-center text-white font-bold text-xl shadow-sm">
+          <div className="mx-auto h-10 w-10 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-xl shadow-sm">
             F
           </div>
           <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">
@@ -111,7 +111,7 @@ export default function LoginPage() {
           Need a workspace for your team?{" "}
           <a
             href="/business/signup"
-            className="font-medium text-emerald-600 hover:text-emerald-700 hover:underline"
+            className="font-medium text-blue-600 hover:text-blue-700 hover:underline"
           >
             Set up a business workspace
           </a>
