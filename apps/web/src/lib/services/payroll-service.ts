@@ -24,6 +24,9 @@ export class PayrollService {
     if (!organization || organization.status !== 'active' || organization.id !== organizationId) return payrollError('PAYROLL_FORBIDDEN', 'The organization is unavailable.');
     return organization;
   }
+  async assertManage(actorId: string, organizationId: string): Promise<void> {
+    await this.authorize(actorId, organizationId);
+  }
   async overview(actorId: string, organizationId: string): Promise<PayrollOverview> {
     await this.authorize(actorId, organizationId, 'payroll.read');
     const [members, compensation, periods] = await Promise.all([

@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-const mocks = vi.hoisted(() => ({ factory: vi.fn(), readFactory: vi.fn(), service: { overview: vi.fn(), details: vi.fn(), saveProfile: vi.fn(), createPeriod: vi.fn(), configurePeriod: vi.fn(), calculate: vi.fn(), transition: vi.fn(), authorizePayment: vi.fn(), finalize: vi.fn() } }));
+const mocks = vi.hoisted(() => ({ factory: vi.fn(), readFactory: vi.fn(), formFactory: vi.fn(), provision: vi.fn(), service: { overview: vi.fn(), details: vi.fn(), saveProfile: vi.fn(), createPeriod: vi.fn(), configurePeriod: vi.fn(), calculate: vi.fn(), transition: vi.fn(), authorizePayment: vi.fn(), finalize: vi.fn() } }));
 vi.mock('@/lib/services/server-payroll-service', () => ({ authenticatedPayrollService: mocks.factory, authenticatedPayrollReadService: mocks.readFactory }));
+vi.mock('@/lib/services/server-form-service', () => ({ authenticatedFormService: mocks.formFactory }));
+vi.mock('@/lib/payroll/provision-payroll-form', () => ({ provisionPayrollInputForm: mocks.provision }));
 import { GET, POST } from '../route';
-beforeEach(() => { vi.clearAllMocks(); mocks.factory.mockResolvedValue({ userId: 'session-actor', service: mocks.service }); mocks.readFactory.mockResolvedValue({ userId: 'session-actor', service: mocks.service }); });
+beforeEach(() => { vi.clearAllMocks(); mocks.factory.mockResolvedValue({ userId: 'session-actor', service: mocks.service }); mocks.readFactory.mockResolvedValue({ userId: 'session-actor', service: mocks.service }); mocks.formFactory.mockResolvedValue({ userId: 'session-actor', service: {} }); });
 describe('payroll API boundary', () => {
   it('ignores browser identity and calculated result tampering', async () => {
     mocks.service.calculate.mockResolvedValue({ id: 'period-a', status: 'calculated' });
@@ -54,5 +56,16 @@ describe('payroll API boundary', () => {
     expect(authorize.status).toBe(200); expect(finalize.status).toBe(200);
     expect(mocks.service.authorizePayment).toHaveBeenCalledWith('session-actor', 'org-a', 'period-a', 4, '100.00');
     expect(mocks.service.finalize).toHaveBeenCalledWith('session-actor', 'org-a', 'period-a', 4, '100.00');
+  });
+  it('creates a form only when both authenticated service factories agree on the actor', async () => {
+    mocks.provision.mockResolvedValue({ formId: 'form-1' });
+    const body = { action: 'create_input_form', organizationId: 'org-1', policy: { id: 'x' } };
+    const allowed = await POST(new NextRequest('http://local.invalid/api/payroll', { method: 'POST', body: JSON.stringify(body) }));
+    expect(allowed.status).toBe(201);
+    expect(mocks.provision).toHaveBeenCalledWith(expect.objectContaining({ actorId: 'session-actor', organizationId: 'org-1' }));
+    mocks.formFactory.mockResolvedValue({ userId: 'different-actor', service: {} });
+    const denied = await POST(new NextRequest('http://local.invalid/api/payroll', { method: 'POST', body: JSON.stringify(body) }));
+    expect(denied.status).toBe(403);
+    expect(mocks.provision).toHaveBeenCalledTimes(1);
   });
 });

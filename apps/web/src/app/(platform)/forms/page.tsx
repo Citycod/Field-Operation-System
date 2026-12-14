@@ -19,6 +19,7 @@ export default function FormLibraryPage() {
   const [importTitle, setImportTitle] = useState("");
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const [creatingExpense, setCreatingExpense] = useState(false);
   useEffect(() => {
     if (authLoading) return;
     if (!activeOrganizationId) {
@@ -70,6 +71,22 @@ export default function FormLibraryPage() {
           </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <button type="button" disabled={!activeOrganizationId || creatingExpense}
+            onClick={async () => {
+              if (!activeOrganizationId) return;
+              setCreatingExpense(true); setError('');
+              try {
+                const response = await fetch('/api/expense-form', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ organizationId: activeOrganizationId }) });
+                const body = await response.json();
+                if (!response.ok) throw new Error(body.error || 'Unable to create expense form.');
+                router.push(`/forms/${encodeURIComponent(body.formId)}/builder`);
+              } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to create expense form.'); }
+              finally { setCreatingExpense(false); }
+            }}
+            className="inline-flex h-10 w-full items-center justify-center rounded border border-blue-300 bg-blue-50 px-4 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50 sm:h-9 sm:w-auto">
+            {creatingExpense ? 'Creating expense form…' : 'Create expense form'}
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -108,6 +125,7 @@ export default function FormLibraryPage() {
           <p>{error}</p>
         </div>
       )}
+      {state === 'ready' && error && <p role="alert" className="border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       {state === "ready" && forms.length === 0 && (
         <div className="border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
           <FileSpreadsheet className="mx-auto h-9 w-9 text-blue-700" />

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticatedPayrollReadService, authenticatedPayrollService } from '@/lib/services/server-payroll-service';
+import { authenticatedFormService } from '@/lib/services/server-form-service';
+import { provisionPayrollInputForm } from '@/lib/payroll/provision-payroll-form';
 
 function response(value: unknown, status = 200) { return NextResponse.json(value, { status, headers: { 'Cache-Control': 'no-store' } }); }
 function failure(error: unknown) {
@@ -38,6 +40,12 @@ export async function POST(request: NextRequest) {
     const { service, userId, approvals } = await authenticatedPayrollService();
     const body = await readBody(request);
     const org = typeof body.organizationId === 'string' ? body.organizationId : '';
+    if (body.action === 'create_input_form') {
+      const { service: forms, userId: formActor } = await authenticatedFormService();
+      if (formActor !== userId) throw new Error('PAYROLL_FORBIDDEN: Session changed while creating the form.');
+      return response(await provisionPayrollInputForm({ actorId: userId, organizationId: org,
+        policy: body.policy as never, payroll: service, forms }), 201);
+    }
     if (body.action === 'profile') return response(await service.saveProfile(userId, org, body.profile), 201);
     if (body.action === 'period') return response(await service.createPeriod(userId, org, body.month, body.policy), 201);
     if (body.action === 'calculate' && typeof body.periodId === 'string') return response(await service.calculate(userId, org, body.periodId, body.revision));
