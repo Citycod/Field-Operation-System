@@ -1,6 +1,6 @@
 # Reusable Formula Library — Release A implementation note
 
-**Status:** Implemented in the working tree and verified locally under Node.js 22.24.0. The additive migration has **not** been applied to the hosted database, so the library is **not yet available in the hosted application**. Custom JavaScript and TypeScript execution remains disabled.
+**Status:** Implemented and locally verified under Node.js 22.24.0. The additive migration was applied to the hosted database on 2026-12-14. The hosted schema is present, but a signed-in end-to-end Formula Library workflow has not yet been verified. Custom JavaScript and TypeScript execution remains disabled.
 
 ## What is implemented
 
@@ -47,12 +47,12 @@ The broader web Vitest run was started but intentionally stopped after the owner
 
 ## Deployment and rollback
 
-No shared or hosted migration was applied. After separate approval, apply `20261213000000_reusable_formula_library.sql` using the project's migration workflow, then verify the migration ledger, RLS, RPC grants, publication trigger and live API path. The migration is additive. For an unused installation, `supabase/rollbacks/20261213000000_reusable_formula_library.sql` removes it and refuses to run if formulas or pinned forms exist. Once data exists, the safe application rollback is to retain the additive tables and pinned records; a data-removing schema rollback requires a separate reviewed data migration.
+The owner approved a local backup and hosted migration. `20261213000000_reusable_formula_library.sql` and its ledger entry were applied in one transaction on 2026-12-14. The migration is additive. For an unused installation, `supabase/rollbacks/20261213000000_reusable_formula_library.sql` removes it and refuses to run if formulas or pinned forms exist. Once data exists, the safe application rollback is to retain the additive tables and pinned records; a data-removing schema rollback requires a separate reviewed data migration.
 
 ## Remaining limits and decisions
 
-- Hosted end-to-end use remains unverified until the migration is approved and applied. The local database assertion harness uses a minimal synthetic fixture, not the complete hosted schema.
-- Formula audit atomicity was corrected locally on 2026-12-13. The disposable PostgreSQL fixture verifies that failed audit writes roll back metadata edits and access removal, and that create, publish and grant emit audit events. The hosted database has not received this migration, so live behavior remains unverified.
+- Hosted signed-in end-to-end use remains unverified. The local database assertion harness uses a minimal synthetic fixture, not the complete hosted schema.
+- Formula audit atomicity was corrected locally on 2026-12-13. The disposable PostgreSQL fixture verifies that failed audit writes roll back metadata edits and access removal, and that create, publish and grant emit audit events. The hosted migration is installed, but an authenticated live audit workflow has not been executed.
 - The Formula Library page has focused component coverage for choosing, mapping and testing a published version; a live browser run against the migrated database has not been executed.
 - Decimal scale, precision, rounding mode, rounding stage and whether to round each grid row or the form result require business approval for each financial policy. Tax or payroll policies have not been invented. Empty, zero, negative, large and division-by-zero behavior follows the existing expression evaluator; invalid values block publication or submission rather than producing a silent result.
 - Editing submission inputs in an approval decision is not a feature of the existing approval workflow. Returned submission resubmission recomputes from the originally pinned version and retains provenance history.
@@ -64,4 +64,10 @@ The uncommitted audit correction changed `supabase/migrations/20261213000000_reu
 
 Focused checks after the correction: Node.js 22.24.0 `tsc --project apps/web/tsconfig.json --noEmit --incremental false` passed; `vitest run src/lib/services/__tests__/formula-library-service.test.ts --maxWorkers=1 --minWorkers=1` passed 4/4; `tools/test-formula-migration.ps1` passed against disposable PostgreSQL 17, including the new audit rollback assertions. The previous engine, renderer, builder and five-project typecheck counts above predate this audit correction and have not been rerun in this continuation. No browser harness or screenshots were run.
 
-Release A remains **not ready for hosted use** until the exact revised migration is reviewed, a current backup and recovery path are confirmed, the target environment is identified, explicit owner approval is obtained, and a live smoke test verifies permissions, audit rollback, version pins, submissions and revocation. The rollback file removes the unused formula schema only; if any formula or pinned form data exists, retain the schema and roll back application code pending a separate data migration.
+This paragraph described the pre-deployment gate as of 2026-12-13. The backup and migration steps were completed on 2026-12-14. A signed-in live smoke test of permissions, formula creation, pinning, submission provenance and revocation remains outstanding. The rollback file removes the unused formula schema only; if any formula or pinned form data exists, retain the schema and roll back application code pending a separate data migration.
+
+## Hosted migration verification (2026-12-14)
+
+The configured hosted project had 18 migration ledger entries, ending at `20261212000000`, with no Formula Library tables or existing form formula pins. The Supabase backup API reported no completed managed backup and no point-in-time recovery. After explicit approval for a sensitive local data export, a PostgreSQL custom-format backup was written to `C:\Users\user\AppData\Local\Temp\fieldops-private-backups\pre-formula-20261214-194055.dump`. Its archive listing was readable; it is 645,112 bytes and has SHA-256 `2B27E6AB5097472C532776B4F415685B4F77B845B75F582785A2EA35DAF11BE8`. No restore drill was performed, so recovery is not independently proven.
+
+The migration and ledger insert committed in one transaction with a 10-second lock timeout and 120-second statement timeout. Read-only checks found the ledger entry, all three formula tables, both write RPCs, five expected triggers, RLS enabled on all three tables, two read policies, zero authenticated direct-write grants and zero formula definitions. Supabase REST recognized `formula_definitions` and denied an anonymous read with a table-privilege error, as intended. No production formula or form data was created or modified by verification. A signed-in application workflow remains unverified.
