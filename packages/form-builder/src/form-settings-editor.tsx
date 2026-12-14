@@ -82,6 +82,10 @@ export function FormSettingsEditor({
 
   const settings: FormSettings = schema.settings || {};
   const permissions: FormPermissionDefinition = schema.permissions || {};
+  const templateFields = [
+    ...schema.header.sections.flatMap(section => section.fields),
+    ...schema.tabs.flatMap(tab => tab.type === 'form' ? tab.sections.flatMap(section => section.fields) : []),
+  ];
 
   const isRefNumberEnabled = Boolean(
     settings.referenceNumber && settings.referenceNumber.enabled !== false,
@@ -585,6 +589,29 @@ export function FormSettingsEditor({
                 </div>
               </div>
             )}
+          </div>
+          <div className="fb-settings-card">
+            <div className="fb-settings-card-header"><h3>Versioned PDF template</h3>
+              <p>Plain text with field placeholders. Each published form version keeps its own template.</p></div>
+            <div className="fb-settings-checkbox-row"><label className="fb-checkbox-label"><input type="checkbox"
+              checked={Boolean(settings.documentTemplate)} disabled={disabled} onChange={event => updateSettings({
+                documentTemplate: event.target.checked ? { kind: 'employment_contract', title: 'Employment contract',
+                  recipientFieldKey: templateFields.find(field => field.key === 'employee_membership_id')?.key ?? '', body: '' } : undefined,
+              })} /><div><strong>Enable PDF template</strong><p>Documents remain drafts until the submission is approved.</p></div></label></div>
+            {settings.documentTemplate && <div className="fb-settings-subgroup fb-settings-grid">
+              <label className="fb-field-group"><span className="fb-label">Document title</span><input className="fb-input"
+                disabled={disabled} maxLength={120} value={settings.documentTemplate.title}
+                onChange={event => updateSettings({ documentTemplate: { ...settings.documentTemplate!, title: event.target.value } })} /></label>
+              <label className="fb-field-group"><span className="fb-label">Recipient field</span><select className="fb-input"
+                disabled={disabled} value={settings.documentTemplate.recipientFieldKey}
+                onChange={event => updateSettings({ documentTemplate: { ...settings.documentTemplate!, recipientFieldKey: event.target.value } })}>
+                <option value="">Select a text field</option>{templateFields.filter(field => field.type === 'text' || field.type === 'lookup').map(field =>
+                  <option key={field.id} value={field.key}>{field.label} ({field.key})</option>)}</select></label>
+              <label className="fb-field-group full-width"><span className="fb-label">Template text</span><textarea className="fb-textarea"
+                disabled={disabled} rows={9} maxLength={5000} value={settings.documentTemplate.body}
+                onChange={event => updateSettings({ documentTemplate: { ...settings.documentTemplate!, body: event.target.value } })} /></label>
+              <p className="fb-text-muted fb-text-xs full-width">Use placeholders such as {'{{employee_name}}'}. Available keys: {templateFields.map(field => field.key).join(', ') || 'add fields first'}.</p>
+            </div>}
           </div>
         </div>
       )}

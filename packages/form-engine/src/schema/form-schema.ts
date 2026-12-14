@@ -45,6 +45,13 @@ export interface PublicFormSettings {
 }
 
 export interface FormSettings {
+  /** Plain-text PDF template pinned inside each immutable published form version. */
+  documentTemplate?: {
+    kind: string;
+    title: string;
+    body: string;
+    recipientFieldKey: string;
+  };
   allowDrafts?: boolean;
   publicAccess?: PublicFormSettings;
   referenceNumber?: {

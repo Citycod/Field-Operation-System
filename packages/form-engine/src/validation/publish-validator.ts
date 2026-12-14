@@ -37,6 +37,21 @@ export function validatePublishableSchema(
     if (tab.type === 'form') fields.push(...tab.sections.flatMap(section => section.fields));
     if (tab.type === 'details') fields.push(...tab.configuration.columns);
   }
+  const template = s.settings?.documentTemplate;
+  if (template) {
+    const formFields = fields.filter((field): field is FieldDefinition =>
+      s.header.sections.some(section => section.fields.includes(field as FieldDefinition)) ||
+      s.tabs.some(tab => tab.type === 'form' && tab.sections.some(section => section.fields.includes(field as FieldDefinition))));
+    const keys = new Set(formFields.map(field => field.key));
+    if (!keys.has(template.recipientFieldKey))
+      fail('settings.documentTemplate.recipientFieldKey', 'BROKEN_DOCUMENT_RECIPIENT', 'Recipient field must exist on the form.');
+    const placeholders = template.body.matchAll(/{{\s*([^{}]+?)\s*}}/g);
+    for (const match of placeholders) {
+      if (!keys.has(match[1])) fail('settings.documentTemplate.body', 'BROKEN_DOCUMENT_PLACEHOLDER', `Unknown template field ${match[1]}.`);
+    }
+    if (template.body.replace(/{{\s*[^{}]+?\s*}}/g, '').includes('{{') || template.body.includes('}}') && /}}/.test(template.body.replace(/{{\s*[^{}]+?\s*}}/g, '')))
+      fail('settings.documentTemplate.body', 'INVALID_DOCUMENT_PLACEHOLDER', 'Template has an incomplete placeholder.');
+  }
   if (context?.dataSources) {
     for (const field of fields) {
       if (field.type !== 'lookup' || !field.lookupConfig) continue;

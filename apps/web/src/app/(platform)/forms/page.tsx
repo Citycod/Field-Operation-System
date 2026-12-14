@@ -20,6 +20,7 @@ export default function FormLibraryPage() {
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [creatingExpense, setCreatingExpense] = useState(false);
+  const [creatingContract, setCreatingContract] = useState(false);
   useEffect(() => {
     if (authLoading) return;
     if (!activeOrganizationId) {
@@ -70,7 +71,23 @@ export default function FormLibraryPage() {
             {activeOrganization?.name ?? "the active organization"}.
           </p>
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+          <button type="button" disabled={!activeOrganizationId || creatingContract}
+            onClick={async () => {
+              if (!activeOrganizationId) return;
+              setCreatingContract(true); setError('');
+              try {
+                const response = await fetch('/api/contract-form', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ organizationId: activeOrganizationId }) });
+                const body = await response.json();
+                if (!response.ok) throw new Error(body.error || 'Unable to create contract form.');
+                router.push(`/forms/${encodeURIComponent(body.formId)}/builder`);
+              } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to create contract form.'); }
+              finally { setCreatingContract(false); }
+            }}
+            className="inline-flex h-10 w-full items-center justify-center rounded border border-blue-300 bg-blue-50 px-4 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50 sm:h-9 sm:w-auto">
+            {creatingContract ? 'Creating contract form…' : 'Create contract form'}
+          </button>
           <button type="button" disabled={!activeOrganizationId || creatingExpense}
             onClick={async () => {
               if (!activeOrganizationId) return;

@@ -57,6 +57,22 @@ function createTestSchema(): FormSchemaV1 {
 }
 
 describe("Form Settings & Permissions Module", () => {
+  it('edits a versioned PDF template with field placeholders in Form Settings', () => {
+    const schema = createTestSchema();
+    if (schema.tabs[0].type !== 'form') throw new Error('Expected form tab');
+    schema.tabs[0].sections = [{ id: 'employee', key: 'employee', title: 'Employee', order: 0, fields: [
+      { id: 'member', key: 'employee_membership_id', type: 'text', label: 'Employee', order: 0 },
+    ] }];
+    schema.settings.documentTemplate = { kind: 'employment_contract', title: 'Employment contract',
+      recipientFieldKey: 'employee_membership_id', body: 'Dear {{employee_membership_id}}' };
+    const onChange = vi.fn();
+    render(<FormSettingsEditor schema={schema} onChange={onChange} />);
+    expect(screen.getByText('Versioned PDF template')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Template text'), { target: { value: 'Contract for {{employee_membership_id}}' } });
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ settings: expect.objectContaining({
+      documentTemplate: expect.objectContaining({ body: 'Contract for {{employee_membership_id}}' }),
+    }) }));
+  });
   it("navigates to Form Settings from builder topnav and renders subnav tabs", () => {
     const schema = createTestSchema();
     render(<FormBuilder initialSchema={schema} />);

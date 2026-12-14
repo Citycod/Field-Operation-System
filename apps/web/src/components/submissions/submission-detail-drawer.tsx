@@ -317,6 +317,11 @@ export function SubmissionDetailDrawer({
                   (v{data.formVersion.version_number})
                 </p>
               )}
+              {data?.formVersion.schema_jsonb.settings?.documentTemplate?.kind === 'employment_contract' &&
+                <a className="mt-1 inline-block text-xs font-semibold text-blue-700 underline"
+                  href={`/api/contracts/${encodeURIComponent(data.submission.id)}/pdf?organizationId=${encodeURIComponent(organizationId)}`}>
+                  Download {data.submission.status === 'approved' ? 'approved contract PDF' : 'draft contract PDF'}
+                </a>}
             </div>
 
             <div className="flex items-center gap-2 ml-4">

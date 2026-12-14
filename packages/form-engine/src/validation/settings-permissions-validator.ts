@@ -27,6 +27,19 @@ export function validateFormSettings(
 
   const s = settings as Record<string, unknown>;
 
+  if (s.documentTemplate !== undefined) {
+    const template = s.documentTemplate;
+    const t = template && typeof template === 'object' && !Array.isArray(template)
+      ? template as Record<string, unknown> : null;
+    if (!t || typeof t.kind !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(t.kind) ||
+        typeof t.title !== 'string' || !t.title.trim() || t.title.length > 120 ||
+        typeof t.body !== 'string' || !t.body.trim() || t.body.length > 5000 ||
+        typeof t.recipientFieldKey !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(t.recipientFieldKey)) {
+      errors.push({ path: `${path}.documentTemplate`, code: 'INVALID_DOCUMENT_TEMPLATE',
+        message: 'PDF template requires a kind, title, plain-text body (up to 5000 characters) and recipient field key.' });
+    }
+  }
+
   if (s.allowDrafts !== undefined && typeof s.allowDrafts !== 'boolean') {
     errors.push({
       path: `${path}.allowDrafts`,
