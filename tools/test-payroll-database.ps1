@@ -41,6 +41,7 @@ try {
   Invoke-PayrollTestSql (Get-Content -LiteralPath (Join-Path $taskRoot 'supabase/tests/payroll_phase2.sql') -Raw -Encoding UTF8)
   Write-Output 'Phase 2 SQL assertions:'
   docker exec $qaId tail -n 5 /tmp/payroll-qa-output.txt
+  Invoke-PayrollTestSql (Get-Content -LiteralPath (Join-Path $taskRoot 'supabase/migrations/20261214000000_payroll_finalization_safeguard.sql') -Raw -Encoding UTF8)
   Invoke-PayrollTestSql (Get-Content -LiteralPath (Join-Path $taskRoot 'supabase/tests/payroll_phase3.sql') -Raw -Encoding UTF8)
   Write-Output 'Phase 3 SQL assertions:'
   docker exec $qaId tail -n 5 /tmp/payroll-qa-output.txt

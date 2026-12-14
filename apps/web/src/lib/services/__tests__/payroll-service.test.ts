@@ -37,7 +37,7 @@ class MemoryPayrollRepository implements PayrollRepository {
   }
   async createPeriod(id: string, user: string, start: string, end: string, p: DecimalCalculationPolicy | null) {
     if (this.periods.some(period => period.organization_id === id && period.starts_on === start)) throw new Error('PAYROLL_DUPLICATE');
-    const row: PayrollPeriodRow = { id: `period-${this.periods.length}`, organization_id: id, starts_on: start, ends_on: end, frequency: 'monthly', currency: 'NGN', status: 'draft', revision: 0, decimal_policy: clone(p) as unknown as Json, calculation_definition: null, totals: null, snapshot_hash: null, statutory_status: 'not_assessed', statutory_rule_versions: [], approval_instance_id: null, created_by: user, calculated_by: null, created_at: '2026-01-01T00:00:00Z', calculated_at: null };
+    const row: PayrollPeriodRow = { id: `period-${this.periods.length}`, organization_id: id, starts_on: start, ends_on: end, frequency: 'monthly', currency: 'NGN', status: 'draft', revision: 0, decimal_policy: clone(p) as unknown as Json, calculation_definition: null, totals: null, snapshot_hash: null, statutory_status: 'not_assessed', statutory_rule_versions: [], approval_instance_id: null, created_by: user, calculated_by: null, created_at: '2026-01-01T00:00:00Z', calculated_at: null, finalized_by: null, finalized_at: null };
     this.periods.push(row); return clone(row);
   }
   current(id: string, source: PayrollPeriodRow) {
@@ -193,6 +193,30 @@ describe('payroll foundation', () => {
     const period = await ready(); await service.calculate(actor, org, period.id, 0);
     for (const target of ['under_review', 'approved', 'finalized'] as const) await expect(service.transition(actor, org, period.id, target)).rejects.toThrow('PAYROLL_REVIEW_BLOCKED');
     expect(repo.periods[0].status).toBe('calculated');
+  });
+  it('requires an approved statutory snapshot, exact net confirmation, current revision and payroll permission before finalization', async () => {
+    const period = await ready(); await service.calculate(actor, org, period.id, 0);
+    let calls = 0;
+    (repo as PayrollRepository).authorizePayment = async (_org, _actor, approved, net) => {
+      calls++; expect(approved.status).toBe('approved'); expect(net).toBe('100.00');
+      return { organization_id: org, period_id: approved.id, approval_instance_id: 'approval', snapshot_hash: approved.snapshot_hash!, net_pay: net, approved_by: actor, approved_at: '' };
+    };
+    (repo as PayrollRepository).finalizePeriod = async (_org, _actor, approved, net) => {
+      calls++; expect(approved.status).toBe('approved'); expect(net).toBe('100.00');
+      return { ...approved, status: 'finalized', revision: approved.revision + 1, finalized_by: actor, finalized_at: '' };
+    };
+    await expect(service.finalize(actor, org, period.id, 1, '100.00')).rejects.toThrow('PAYROLL_NOT_READY');
+    Object.assign(repo.periods[0], { status: 'approved', statutory_status: 'calculated', totals: { net_pay: '100.00' }, revision: 2 });
+    await expect(service.authorizePayment(actor, org, period.id, 1, '100.00')).rejects.toThrow('PAYROLL_CONFLICT');
+    await expect(service.finalize(actor, org, period.id, 2, '99.00')).rejects.toThrow('PAYROLL_CONFLICT');
+    await expect(service.finalize(actor, org, period.id, 2, 100)).rejects.toThrow('PAYROLL_CONFLICT');
+    role = 'employee';
+    await expect(service.finalize(actor, org, period.id, 2, '100.00')).rejects.toThrow('PAYROLL_FORBIDDEN');
+    expect(calls).toBe(0);
+    role = 'business_admin';
+    await service.authorizePayment(actor, org, period.id, 2, '100.00');
+    await service.finalize(actor, org, period.id, 2, '100.00');
+    expect(calls).toBe(2);
   });
   it('refuses recalculation or policy changes of immutable finalized results', async () => {
     const period = await ready(); await service.calculate(actor, org, period.id, 0);

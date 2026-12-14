@@ -1,6 +1,6 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Database, Json, PayrollCompensationRow, PayrollPeriodRow, PayrollStatutoryInputRow, PayrollStatutoryRuleRow } from '@field/types';
+import type { Database, Json, PayrollCompensationRow, PayrollPeriodRow, PayrollPaymentAuthorizationRow, PayrollStatutoryInputRow, PayrollStatutoryRuleRow } from '@field/types';
 import type { DecimalCalculationPolicy } from '@field/form-engine';
 import type { CompensationInput, PayrollCalculation, PayrollRepository, StatutoryRuleDraft } from '../../payroll/contracts';
 import type { ApprovedYtdSource, MonthlyStatutoryCalculation } from '../../payroll/monthly-statutory';
@@ -53,7 +53,7 @@ export class SupabasePayrollRepository implements PayrollRepository {
     }
   }
   async listApprovedYtdSources(organizationId: string, taxYear: string): Promise<ApprovedYtdSource[]> {
-    const { data: periods, error } = await this.reader.from('payroll_periods').select('*').eq('organization_id', organizationId).gte('starts_on', `${taxYear}-01-01`).lte('starts_on', `${taxYear}-12-31`).eq('status', 'approved').order('starts_on').limit(13);
+    const { data: periods, error } = await this.reader.from('payroll_periods').select('*').eq('organization_id', organizationId).gte('starts_on', `${taxYear}-01-01`).lte('starts_on', `${taxYear}-12-31`).in('status', ['approved', 'finalized']).order('starts_on').limit(13);
     fail(error); if ((periods?.length ?? 0) > 12) throw new Error('PAYROLL_LIMIT: Too many approved periods in one tax year.');
     const sources: ApprovedYtdSource[] = [];
     for (const period of periods ?? []) {
@@ -76,6 +76,28 @@ export class SupabasePayrollRepository implements PayrollRepository {
   }
   commitStatutoryCalculation(organizationId: string, actorId: string, period: PayrollPeriodRow, sourceIds: string[], inputIds: string[], calculation: MonthlyStatutoryCalculation) {
     return this.phase3Write<PayrollPeriodRow>('commit_statutory', organizationId, actorId, { period_id: period.id, expected_revision: period.revision, expected_draft_hash: period.snapshot_hash, source_ids: sourceIds, input_ids: inputIds, calculation });
+  }
+  async paymentAuthorization(organizationId: string, periodId: string) {
+    const { data, error } = await this.reader.from('payroll_payment_authorizations').select('*')
+      .eq('organization_id', organizationId).eq('period_id', periodId).maybeSingle();
+    fail(error);
+    return data as PayrollPaymentAuthorizationRow | null;
+  }
+  private async finalizationWrite<T>(action: string, organizationId: string, actorId: string, period: PayrollPeriodRow, confirmedNetPay: string): Promise<T> {
+    const { data, error } = await this.writer.rpc('payroll_finalize_write', {
+      p_action: action, p_organization_id: organizationId, p_actor_id: actorId,
+      p_payload: { period_id: period.id, expected_revision: period.revision,
+        snapshot_hash: period.snapshot_hash, confirmed_net_pay: confirmedNetPay, confirmed: true },
+    });
+    fail(error);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('PAYROLL_STORAGE_UNAVAILABLE: Missing finalization response.');
+    return data as T;
+  }
+  authorizePayment(organizationId: string, actorId: string, period: PayrollPeriodRow, confirmedNetPay: string) {
+    return this.finalizationWrite<PayrollPaymentAuthorizationRow>('authorize_payment', organizationId, actorId, period, confirmedNetPay);
+  }
+  finalizePeriod(organizationId: string, actorId: string, period: PayrollPeriodRow, confirmedNetPay: string) {
+    return this.finalizationWrite<PayrollPeriodRow>('finalize', organizationId, actorId, period, confirmedNetPay);
   }
   private async write<T>(action: string, organizationId: string, actorId: string, payload: unknown): Promise<T> {
     const { data, error } = await this.writer.rpc('payroll_foundation_write', { p_action: action, p_organization_id: organizationId, p_actor_id: actorId, p_payload: json(payload) });

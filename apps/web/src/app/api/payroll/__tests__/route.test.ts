@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-const mocks = vi.hoisted(() => ({ factory: vi.fn(), readFactory: vi.fn(), service: { overview: vi.fn(), details: vi.fn(), saveProfile: vi.fn(), createPeriod: vi.fn(), configurePeriod: vi.fn(), calculate: vi.fn(), transition: vi.fn() } }));
+const mocks = vi.hoisted(() => ({ factory: vi.fn(), readFactory: vi.fn(), service: { overview: vi.fn(), details: vi.fn(), saveProfile: vi.fn(), createPeriod: vi.fn(), configurePeriod: vi.fn(), calculate: vi.fn(), transition: vi.fn(), authorizePayment: vi.fn(), finalize: vi.fn() } }));
 vi.mock('@/lib/services/server-payroll-service', () => ({ authenticatedPayrollService: mocks.factory, authenticatedPayrollReadService: mocks.readFactory }));
 import { GET, POST } from '../route';
 beforeEach(() => { vi.clearAllMocks(); mocks.factory.mockResolvedValue({ userId: 'session-actor', service: mocks.service }); mocks.readFactory.mockResolvedValue({ userId: 'session-actor', service: mocks.service }); });
@@ -44,5 +44,15 @@ describe('payroll API boundary', () => {
     mocks.service.transition.mockRejectedValue(new Error('PAYROLL_REVIEW_BLOCKED: statutory approval required'));
     const finalize = await POST(new NextRequest('http://local.invalid/api/payroll', { method: 'POST', body: JSON.stringify({ action: 'finalized', organizationId: 'org-a', periodId: 'p' }) }));
     expect(finalize.status).toBe(422);
+  });
+  it('routes payment authorization and finalization through the session actor and server service', async () => {
+    mocks.service.authorizePayment.mockResolvedValue({ period_id: 'period-a', approved_by: 'session-actor' });
+    mocks.service.finalize.mockResolvedValue({ id: 'period-a', status: 'finalized' });
+    const body = { organizationId: 'org-a', periodId: 'period-a', revision: 4, confirmedNetPay: '100.00', results: [{ net_pay: '999' }], userId: 'spoofed' };
+    const authorize = await POST(new NextRequest('http://local.invalid/api/payroll', { method: 'POST', body: JSON.stringify({ ...body, action: 'authorize_payment' }) }));
+    const finalize = await POST(new NextRequest('http://local.invalid/api/payroll', { method: 'POST', body: JSON.stringify({ ...body, action: 'finalize' }) }));
+    expect(authorize.status).toBe(200); expect(finalize.status).toBe(200);
+    expect(mocks.service.authorizePayment).toHaveBeenCalledWith('session-actor', 'org-a', 'period-a', 4, '100.00');
+    expect(mocks.service.finalize).toHaveBeenCalledWith('session-actor', 'org-a', 'period-a', 4, '100.00');
   });
 });

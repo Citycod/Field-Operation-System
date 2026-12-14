@@ -46,6 +46,8 @@ export async function POST(request: NextRequest) {
     if (body.action === 'statutory_input' && typeof body.periodId === 'string' && typeof body.membershipId === 'string') return response(await service.saveStatutoryInput(userId, org, body.periodId, body.membershipId, body.input), 201);
     if (body.action === 'verify_statutory_input' && typeof body.periodId === 'string' && typeof body.inputId === 'string') return response(await service.verifyStatutoryInput(userId, org, body.periodId, body.inputId));
     if (body.action === 'assess_statutory' && typeof body.periodId === 'string') return response(await service.assessStatutory(userId, org, body.periodId, body.revision));
+    if (body.action === 'authorize_payment' && typeof body.periodId === 'string') return response(await service.authorizePayment(userId, org, body.periodId, body.revision, body.confirmedNetPay));
+    if (body.action === 'finalize' && typeof body.periodId === 'string') return response(await service.finalize(userId, org, body.periodId, body.revision, body.confirmedNetPay));
     if (body.action === 'submit_rule_for_approval' && typeof body.ruleId === 'string') {
       const rules = await service.statutoryRules(userId, org);
       const rule = rules.find((row) => row.id === body.ruleId);

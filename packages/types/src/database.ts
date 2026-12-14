@@ -1,4 +1,4 @@
-import type { PayrollCompensationRow, PayrollPeriodRow, PayrollResultRow, PayrollStatutoryInputRow, PayrollStatutoryRuleRow, PayrollTable } from './payroll';
+import type { PayrollCompensationRow, PayrollPeriodRow, PayrollResultRow, PayrollPaymentAuthorizationRow, PayrollStatutoryInputRow, PayrollStatutoryRuleRow, PayrollTable } from './payroll';
 import type { FormulaAccessRow, FormulaDefinitionRow, FormulaTable, FormulaVersionRow } from './reusable-formula';
 
 export type Json =
@@ -22,6 +22,7 @@ export type Database = {
       formula_access: FormulaTable<FormulaAccessRow>
       payroll_compensation_versions: PayrollTable<PayrollCompensationRow>
       payroll_periods: PayrollTable<PayrollPeriodRow>
+      payroll_payment_authorizations: PayrollTable<PayrollPaymentAuthorizationRow>
       payroll_results: PayrollTable<PayrollResultRow>
       payroll_statutory_rule_versions: PayrollTable<PayrollStatutoryRuleRow>
       payroll_statutory_inputs: PayrollTable<PayrollStatutoryInputRow>
@@ -617,6 +618,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      payroll_finalize_write: {
+        Args: { p_action: string; p_organization_id: string; p_actor_id: string; p_payload: Json }
+        Returns: Json
+      }
       create_formula_with_draft: {
         Args: { p_organization_id: string; p_actor_id: string; p_formula_id: string; p_version_id: string; p_name: string; p_description: string; p_snapshot: Json }
         Returns: Json

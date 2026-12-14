@@ -89,9 +89,42 @@ SELECT public.payroll_phase2_write('submit_period_for_approval','12000000-0000-4
   'first_stage',jsonb_build_object('step_id','review','stage_name','Review','assigned_approver_id','22000000-0000-4000-a000-000000000002')));
 SELECT pg_temp.phase3_assert((SELECT status='under_review' AND statutory_status='calculated' AND approval_instance_id IS NOT NULL FROM public.payroll_periods WHERE id='52000000-0000-4000-a000-000000000001'),'shared review workflow linked to assessed period');
 SELECT pg_temp.phase3_expect($s$DELETE FROM public.payroll_results WHERE period_id='52000000-0000-4000-a000-000000000001'$s$,'PAYROLL_IMMUTABLE','review protects statutory result history');
+-- Finalization requires an independent payroll approval and a distinct payment attestation.
+SELECT pg_temp.phase3_expect($s$UPDATE public.payroll_periods SET status='finalized' WHERE id='52000000-0000-4000-a000-000000000001'$s$,'PAYROLL_IMMUTABLE','direct finalization before approval is denied');
+SELECT set_config('request.jwt.claim.sub','22000000-0000-4000-a000-000000000002',false);
+SELECT public.decide_approval_stage_for_payroll('12000000-0000-4000-a000-000000000001',
+  (SELECT s.id FROM public.approval_stage_instances s JOIN public.approval_instances a ON a.id=s.approval_instance_id
+   WHERE a.payroll_period_id='52000000-0000-4000-a000-000000000001' AND s.status='active'),
+  'approved','Reviewed statutory payroll');
+SELECT pg_temp.phase3_assert((SELECT status='approved' AND revision=4 FROM public.payroll_periods WHERE id='52000000-0000-4000-a000-000000000001'),'shared approval completed before finalization');
+SELECT pg_temp.phase3_expect($s$SELECT public.payroll_finalize_write('finalize','12000000-0000-4000-a000-000000000001','22000000-0000-4000-a000-000000000002',
+  '{"period_id":"52000000-0000-4000-a000-000000000001","expected_revision":4,"snapshot_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","confirmed_net_pay":"100.00","confirmed":true}'::jsonb)$s$,'PAYROLL_NOT_READY','finalization without payment authorization is denied');
+SELECT set_config('request.jwt.claim.sub','22000000-0000-4000-a000-000000000001',false);
+SELECT pg_temp.phase3_expect($s$SELECT public.payroll_finalize_write('authorize_payment','12000000-0000-4000-a000-000000000001','22000000-0000-4000-a000-000000000001',
+  '{"period_id":"52000000-0000-4000-a000-000000000001","expected_revision":4,"snapshot_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","confirmed_net_pay":"100.00","confirmed":true}'::jsonb)$s$,'PAYROLL_FORBIDDEN','payroll creator cannot authorize payment');
+SELECT set_config('request.jwt.claim.sub','22000000-0000-4000-a000-000000000002',false);
+SELECT pg_temp.phase3_expect($s$SELECT public.payroll_finalize_write('authorize_payment','12000000-0000-4000-a000-000000000001','22000000-0000-4000-a000-000000000002',
+  '{"period_id":"52000000-0000-4000-a000-000000000001","expected_revision":4,"snapshot_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","confirmed_net_pay":"99.00","confirmed":true}'::jsonb)$s$,'PAYROLL_CONFLICT','forged net payment is denied');
+SELECT public.payroll_finalize_write('authorize_payment','12000000-0000-4000-a000-000000000001','22000000-0000-4000-a000-000000000002',
+  '{"period_id":"52000000-0000-4000-a000-000000000001","expected_revision":4,"snapshot_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","confirmed_net_pay":"100.00","confirmed":true}'::jsonb);
+SELECT pg_temp.phase3_assert((SELECT approved_by='22000000-0000-4000-a000-000000000002' FROM public.payroll_payment_authorizations WHERE period_id='52000000-0000-4000-a000-000000000001'),'separate payment authorization stored');
+SELECT pg_temp.phase3_expect($s$SELECT public.payroll_finalize_write('finalize','12000000-0000-4000-a000-000000000001','22000000-0000-4000-a000-000000000002',
+  '{"period_id":"52000000-0000-4000-a000-000000000001","expected_revision":4,"snapshot_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","confirmed_net_pay":"100.00","confirmed":true}'::jsonb)$s$,'PAYROLL_NOT_READY','payment authorizer cannot also finalize');
+SELECT set_config('request.jwt.claim.sub','22000000-0000-4000-a000-000000000001',false);
+SELECT set_config('payroll_test.fail_audit','yes',false);
+SELECT pg_temp.phase3_expect($s$SELECT public.payroll_finalize_write('finalize','12000000-0000-4000-a000-000000000001','22000000-0000-4000-a000-000000000001',
+  '{"period_id":"52000000-0000-4000-a000-000000000001","expected_revision":4,"snapshot_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","confirmed_net_pay":"100.00","confirmed":true}'::jsonb)$s$,'synthetic audit failure','failed finalization audit rolls back status');
+SELECT set_config('payroll_test.fail_audit','no',false);
+SELECT pg_temp.phase3_assert((SELECT status='approved' FROM public.payroll_periods WHERE id='52000000-0000-4000-a000-000000000001'),'failed finalization preserved approval');
+SELECT public.payroll_finalize_write('finalize','12000000-0000-4000-a000-000000000001','22000000-0000-4000-a000-000000000001',
+  '{"period_id":"52000000-0000-4000-a000-000000000001","expected_revision":4,"snapshot_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","confirmed_net_pay":"100.00","confirmed":true}'::jsonb);
+SELECT pg_temp.phase3_assert((SELECT status='finalized' AND finalized_by='22000000-0000-4000-a000-000000000001' AND revision=5 FROM public.payroll_periods WHERE id='52000000-0000-4000-a000-000000000001'),'approved payroll finalized and locked');
+SELECT pg_temp.phase3_expect($s$UPDATE public.payroll_periods SET totals='{"net_pay":"999"}'::jsonb WHERE id='52000000-0000-4000-a000-000000000001'$s$,'PAYROLL_IMMUTABLE','finalized period cannot be changed');
+SELECT pg_temp.phase3_expect($s$DELETE FROM public.payroll_results WHERE period_id='52000000-0000-4000-a000-000000000001'$s$,'PAYROLL_IMMUTABLE','finalized results cannot be deleted');
 SELECT set_config('request.jwt.claim.sub','22000000-0000-4000-a000-000000000003',false);
 SET LOCAL ROLE authenticated;
 SELECT pg_temp.phase3_assert((SELECT count(*)=0 FROM public.payroll_statutory_inputs WHERE organization_id='12000000-0000-4000-a000-000000000001'),'employee RLS hides statutory inputs');
+SELECT pg_temp.phase3_assert((SELECT count(*)=0 FROM public.payroll_payment_authorizations WHERE organization_id='12000000-0000-4000-a000-000000000001'),'employee RLS hides payment authorizations');
 RESET ROLE;
 INSERT INTO public.organizations(id,name,status) VALUES('12000000-0000-4000-a000-000000000002','Foreign synthetic tenant','active');
 INSERT INTO auth.users(id,email) VALUES('22000000-0000-4000-a000-000000000004','foreign3@example.invalid');
@@ -101,6 +134,7 @@ INSERT INTO public.organization_memberships(id,organization_id,user_id,role_key,
 SELECT set_config('request.jwt.claim.sub','22000000-0000-4000-a000-000000000004',false);
 SET LOCAL ROLE authenticated;
 SELECT pg_temp.phase3_assert((SELECT count(*)=0 FROM public.payroll_statutory_inputs WHERE organization_id='12000000-0000-4000-a000-000000000001'),'cross-tenant RLS hides statutory inputs');
+SELECT pg_temp.phase3_assert((SELECT count(*)=0 FROM public.payroll_payment_authorizations WHERE organization_id='12000000-0000-4000-a000-000000000001'),'cross-tenant RLS hides payment authorizations');
 RESET ROLE;
 SELECT 'PASS' AS result,count(*) AS checks FROM pg_temp.phase3_checks;
 ROLLBACK;

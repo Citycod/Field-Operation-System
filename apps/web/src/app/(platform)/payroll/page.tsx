@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth/auth-context';
 import { hasPermission } from '@/lib/permissions/permissions';
 import { createDefaultFlowWorkflow } from '@field/form-engine';
-import type { PayrollCompensationRow, PayrollPeriodRow, PayrollResultRow, PayrollStatutoryInputRow, PayrollStatutoryRuleRow } from '@field/types';
+import type { PayrollCompensationRow, PayrollPeriodRow, PayrollResultRow, PayrollPaymentAuthorizationRow, PayrollStatutoryInputRow, PayrollStatutoryRuleRow } from '@field/types';
 import type { PayrollOverview } from '@/lib/payroll/contracts';
 
 type ComponentDraft = { key: string; label: string; amount: string; tax_treatment: string };
@@ -18,7 +18,7 @@ const primary = 'rounded bg-blue-700 px-3 py-2 text-sm font-semibold text-white 
 const secondary = 'rounded border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50';
 
 export default function PayrollPage() {
-  const { activeOrganization, currentRole, isLoading } = useAuth();
+  const { activeOrganization, currentRole, isLoading, user } = useAuth();
   const org = activeOrganization?.id ?? '';
   const context = useRef(org); context.current = org;
   const permitted = hasPermission(currentRole, 'payroll.manage');
@@ -28,7 +28,9 @@ export default function PayrollPage() {
   const [profile, setProfile] = useState(blank);
   const [month, setMonth] = useState(''); const [usePolicy, setUsePolicy] = useState(false); const [policy, setPolicy] = useState(emptyPolicy);
   const [editing, setEditing] = useState<PayrollPeriodRow | null>(null);
-  const [detail, setDetail] = useState<{ organizationId: string; period: PayrollPeriodRow; results: PayrollResultRow[] } | null>(null);
+  const [detail, setDetail] = useState<{ organizationId: string; period: PayrollPeriodRow; results: PayrollResultRow[]; paymentAuthorization: PayrollPaymentAuthorizationRow | null } | null>(null);
+  const [confirmedNet, setConfirmedNet] = useState('');
+  const [finalizationConfirmed, setFinalizationConfirmed] = useState(false);
   const [rules, setRules] = useState<PayrollStatutoryRuleRow[]>([]);
   const [statutoryInputs, setStatutoryInputs] = useState<PayrollStatutoryInputRow[]>([]);
   const [inputMember, setInputMember] = useState('');
@@ -37,7 +39,7 @@ export default function PayrollPage() {
   const activeData = data?.organizationId === org ? data : null;
   const activeDetail = detail?.organizationId === org ? detail : null;
   useEffect(() => {
-    setProfile(blank()); setEditing(null); setDetail(null); setStatutoryInputs([]); setInputMember(''); setInputJson(''); setNotice(''); setError(''); setPolicy(emptyPolicy()); setUsePolicy(false); setMonth('');
+    setProfile(blank()); setEditing(null); setDetail(null); setConfirmedNet(''); setFinalizationConfirmed(false); setStatutoryInputs([]); setInputMember(''); setInputJson(''); setNotice(''); setError(''); setPolicy(emptyPolicy()); setUsePolicy(false); setMonth('');
     if (!org || !permitted || isLoading) return;
     const controller = new AbortController();
     fetch(`/api/payroll?organizationId=${encodeURIComponent(org)}`, { signal: controller.signal, cache: 'no-store' }).then(async response => {
@@ -85,7 +87,7 @@ export default function PayrollPage() {
       const inputResponse = await fetch(`/api/payroll?organizationId=${encodeURIComponent(requestOrg)}&periodId=${encodeURIComponent(period.id)}&statutoryInputs=1`, { cache: 'no-store' });
       const inputResult = await inputResponse.json();
       if (!inputResponse.ok && inputResponse.status !== 503) throw new Error(inputResult.error || 'Unable to load statutory inputs.');
-      if (context.current === requestOrg) { setDetail({ ...result, organizationId: requestOrg }); setStatutoryInputs(inputResult.inputs ?? []); }
+      if (context.current === requestOrg) { setDetail({ ...result, organizationId: requestOrg }); setConfirmedNet(''); setFinalizationConfirmed(false); setStatutoryInputs(inputResult.inputs ?? []); }
     } catch (reason) { if (context.current === requestOrg) setError(reason instanceof Error ? reason.message : 'Unable to load results.'); }
     finally { setBusy(false); }
   }
@@ -110,7 +112,7 @@ export default function PayrollPage() {
   }
   return <div className="mx-auto max-w-7xl space-y-4">
     <header className="border-b border-slate-200 pb-3"><h1 className="text-xl font-bold text-slate-900">Payroll</h1><p className="text-sm text-slate-600">{activeOrganization?.name} · Monthly payroll foundation · NGN</p></header>
-    <p className="border-l-4 border-blue-600 bg-blue-50 p-3 text-sm">Draft amounts are estimates until each employee has verified statutory inputs and approved, effective rules. Statutory assessment runs on the server; payment, finalization and payslips remain unavailable.</p>
+    <p className="border-l-4 border-blue-600 bg-blue-50 p-3 text-sm">Draft amounts are estimates until each employee has verified statutory inputs and approved, effective rules. Statutory assessment runs on the server. Finalization requires a separate payment authorization; payment execution and payslips remain unavailable.</p>
     {error && <div role="alert" className="border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error} <button type="button" className="underline" onClick={() => refresh(org).then(() => setError('')).catch(reason => setError(reason.message))}>Retry loading</button></div>}
     {notice && <p role="status" className="border border-blue-200 p-3 text-sm">{notice}</p>}
     {!activeData && !error && <p role="status">Loading payroll profiles and periods…</p>}
@@ -196,6 +198,21 @@ export default function PayrollPage() {
         return <tr key={result.id}><td className="p-2">{snapshot.employee.name}<br /><small>{snapshot.profile.employee_reference}</small></td>{['basic', 'allowances', 'gross', 'deductions', 'employer_contributions', 'draft_taxable', 'draft_net'].map(key => <td className="p-2 font-mono" key={key}>{b[key]}</td>)}</tr>;
       })}</tbody></table></div>}</section>}
       {activeDetail && activeDetail.period.statutory_status === 'calculated' && <section className="overflow-x-auto border border-slate-200 bg-white p-4"><h2 className="mb-2 font-semibold">Employee statutory breakdown</h2><table className="w-full text-left text-sm"><thead><tr>{['Employee', 'PAYE', 'Employee pension', 'Employer pension', 'Total deductions', 'Net pay', 'Employer cost'].map(label => <th key={label} className="border-b p-2">{label}</th>)}</tr></thead><tbody>{activeDetail.results.map(result => { const b = result.breakdown as Record<string, string>; const snapshot = result.input_snapshot as { employee?: { name?: string } }; return <tr key={result.id}><td className="p-2">{snapshot.employee?.name ?? result.membership_id}</td>{(['paye','employee_pension','employer_pension','statutory_deductions','net_pay','employer_cost'] as const).map(key => <td className="p-2 font-mono" key={key}>{b[key] ?? '—'}</td>)}</tr>; })}</tbody></table></section>}
+      {activeDetail && ['approved', 'finalized'].includes(activeDetail.period.status) && <section className="space-y-3 border border-blue-200 bg-white p-4 text-sm" aria-label="Payroll finalization">
+        <h2 className="font-semibold">Payment safeguard and finalization</h2>
+        <p className="text-slate-600">Only an approved statutory payroll can be finalized. A different administrator must first authorize its exact snapshot and net total. Finalization locks the record; it does not send a payment.</p>
+        <p>Approved net pay: <strong className="font-mono">{(activeDetail.period.totals as Record<string, string> | null)?.net_pay ?? 'Missing'}</strong> NGN</p>
+        {activeDetail.paymentAuthorization && <p role="status" className="text-blue-800">Payment safeguard authorized by {activeDetail.paymentAuthorization.approved_by} for snapshot {activeDetail.paymentAuthorization.snapshot_hash.slice(0, 12)}…</p>}
+        {activeDetail.period.status === 'approved' && <>
+          <label className="block max-w-sm">Type the exact approved net pay to confirm<input className={control} inputMode="decimal" value={confirmedNet} onChange={event => setConfirmedNet(event.target.value)} /></label>
+          <label className="flex items-start gap-2"><input type="checkbox" checked={finalizationConfirmed} onChange={event => setFinalizationConfirmed(event.target.checked)} />I reviewed the approved payroll snapshot and understand this action does not execute payment.</label>
+          <div className="flex flex-wrap gap-2">
+            {!activeDetail.paymentAuthorization && <button type="button" className={secondary} disabled={busy || !finalizationConfirmed || confirmedNet !== (activeDetail.period.totals as Record<string, string> | null)?.net_pay || user?.id === activeDetail.period.created_by} onClick={() => void mutate({ action: 'authorize_payment', periodId: activeDetail.period.id, revision: activeDetail.period.revision, confirmedNetPay: confirmedNet }, 'Payment safeguard recorded. A different administrator may finalize the approved snapshot.')}>Authorize payment safeguard</button>}
+            {activeDetail.paymentAuthorization && <button type="button" className={primary} disabled={busy || !finalizationConfirmed || confirmedNet !== (activeDetail.period.totals as Record<string, string> | null)?.net_pay || user?.id === activeDetail.paymentAuthorization.approved_by} onClick={() => void mutate({ action: 'finalize', periodId: activeDetail.period.id, revision: activeDetail.period.revision, confirmedNetPay: confirmedNet }, 'Payroll finalized and locked. No payment was executed.')}>Finalize and lock payroll</button>}
+          </div>
+        </>}
+        {activeDetail.period.status === 'finalized' && <p className="font-semibold text-blue-800">Finalized and locked. Payment execution remains a separate process.</p>}
+      </section>}
     </>}
   </div>;
 }

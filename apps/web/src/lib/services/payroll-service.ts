@@ -99,7 +99,37 @@ export class PayrollService {
     const period = await this.period(organizationId, periodId);
     const results = await this.repository.listResults(organizationId, periodId);
     if (results.some(r => r.organization_id !== organizationId || r.period_id !== periodId)) return payrollError('PAYROLL_FORBIDDEN', 'Invalid result scope.');
-    return { period, results };
+    const paymentAuthorization = this.repository.paymentAuthorization
+      ? await this.repository.paymentAuthorization(organizationId, periodId) : null;
+    if (paymentAuthorization && (paymentAuthorization.organization_id !== organizationId || paymentAuthorization.period_id !== periodId))
+      return payrollError('PAYROLL_FORBIDDEN', 'Invalid payment authorization scope.');
+    return { period, results, paymentAuthorization };
+  }
+  private async finalizationRequest(actorId: string, organizationId: string, periodId: string,
+    expectedRevision: unknown, confirmedNetPay: unknown) {
+    await this.authorize(actorId, organizationId);
+    const period = await this.period(organizationId, periodId);
+    if (period.status !== 'approved' || period.statutory_status !== 'calculated')
+      return payrollError('PAYROLL_NOT_READY', 'A separately approved statutory payroll period is required.');
+    if (!Number.isInteger(expectedRevision) || period.revision !== expectedRevision)
+      return payrollError('PAYROLL_CONFLICT', 'The approved payroll period changed; reload it.');
+    const net = period.totals && typeof period.totals === 'object' && !Array.isArray(period.totals)
+      ? (period.totals as Record<string, unknown>).net_pay : undefined;
+    if (typeof net !== 'string' || !/^\d+(?:\.\d+)?$/.test(net) || confirmedNetPay !== net)
+      return payrollError('PAYROLL_CONFLICT', 'Confirm the exact current net pay amount.');
+    return { period, net };
+  }
+  async authorizePayment(actorId: string, organizationId: string, periodId: string,
+    expectedRevision: unknown, confirmedNetPay: unknown) {
+    const { period, net } = await this.finalizationRequest(actorId, organizationId, periodId, expectedRevision, confirmedNetPay);
+    if (!this.repository.authorizePayment) return payrollError('PAYROLL_STORAGE_UNAVAILABLE', 'Payment safeguard storage is not installed.');
+    return this.repository.authorizePayment(organizationId, actorId, period, net);
+  }
+  async finalize(actorId: string, organizationId: string, periodId: string,
+    expectedRevision: unknown, confirmedNetPay: unknown) {
+    const { period, net } = await this.finalizationRequest(actorId, organizationId, periodId, expectedRevision, confirmedNetPay);
+    if (!this.repository.finalizePeriod) return payrollError('PAYROLL_STORAGE_UNAVAILABLE', 'Finalization storage is not installed.');
+    return this.repository.finalizePeriod(organizationId, actorId, period, net);
   }
   async calculate(actorId: string, organizationId: string, periodId: string, expectedRevision: unknown) {
     const organization = await this.authorize(actorId, organizationId);

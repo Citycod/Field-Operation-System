@@ -1,5 +1,5 @@
 import type { DecimalCalculationPolicy, FormSchemaV1 } from '@field/form-engine';
-import type { Json, PayrollCompensationRow, PayrollPeriodRow, PayrollResultRow, OrganizationMemberRosterItem, PayrollStatutoryInputRow, PayrollStatutoryRuleRow } from '@field/types';
+import type { Json, PayrollCompensationRow, PayrollPeriodRow, PayrollResultRow, PayrollPaymentAuthorizationRow, OrganizationMemberRosterItem, PayrollStatutoryInputRow, PayrollStatutoryRuleRow } from '@field/types';
 import type { ApprovedYtdSource, MonthlyStatutoryCalculation } from './monthly-statutory';
 
 export interface PayrollComponent {
@@ -55,6 +55,9 @@ export interface PayrollRepository {
   saveStatutoryInput?(organizationId: string, actorId: string, periodId: string, membershipId: string, input: Json): Promise<PayrollStatutoryInputRow>;
   verifyStatutoryInput?(organizationId: string, actorId: string, inputId: string): Promise<PayrollStatutoryInputRow>;
   commitStatutoryCalculation?(organizationId: string, actorId: string, period: PayrollPeriodRow, sourceIds: string[], inputIds: string[], calculation: MonthlyStatutoryCalculation): Promise<PayrollPeriodRow>;
+  paymentAuthorization?(organizationId: string, periodId: string): Promise<PayrollPaymentAuthorizationRow | null>;
+  authorizePayment?(organizationId: string, actorId: string, period: PayrollPeriodRow, confirmedNetPay: string): Promise<PayrollPaymentAuthorizationRow>;
+  finalizePeriod?(organizationId: string, actorId: string, period: PayrollPeriodRow, confirmedNetPay: string): Promise<PayrollPeriodRow>;
   saveStatutoryRule?(organizationId: string, actorId: string, input: StatutoryRuleDraft): Promise<PayrollStatutoryRuleRow>;
   saveCompensation(organizationId: string, actorId: string, input: CompensationInput): Promise<PayrollCompensationRow>;
   createPeriod(organizationId: string, actorId: string, startsOn: string, endsOn: string, policy: DecimalCalculationPolicy | null): Promise<PayrollPeriodRow>;

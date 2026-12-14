@@ -40,6 +40,17 @@ export interface PayrollPeriodRow {
   calculated_by: string | null;
   created_at: string;
   calculated_at: string | null;
+  finalized_by: string | null;
+  finalized_at: string | null;
+}
+export interface PayrollPaymentAuthorizationRow {
+  organization_id: string;
+  period_id: string;
+  approval_instance_id: string;
+  snapshot_hash: string;
+  net_pay: string;
+  approved_by: string;
+  approved_at: string;
 }
 export interface PayrollStatutoryRuleRow {
   id: string;
