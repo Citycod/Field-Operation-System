@@ -2,10 +2,12 @@ import {
   ApprovalStepDefinition,
   FieldDefinition,
   FormSchemaV1,
+  MINIMAL_VALID_SCHEMA,
   WorkflowAssignee,
   advanceWorkflowFromApproval,
   evaluateWorkflowStart,
   normalizeWorkflowDefinition,
+  WorkflowDefinition,
 } from '@field/form-engine';
 import {
   ApprovalDecisionValue,
@@ -15,10 +17,13 @@ import {
   DecideApprovalStageResult,
   PendingApprovalTask,
   SubmissionApprovalHistory,
+  PayrollPendingApprovalTask,
 } from '../repositories/approval-repository';
 import { FormRepository, FormVersionEntity } from '../repositories/form-repository';
 import { MembershipRepository } from '../repositories/membership-repository';
 import { FormSubmissionEntity } from '../repositories/submission-repository';
+import type { PayrollPeriodRow, PayrollStatutoryRuleRow } from '@field/types';
+import { hasPermission } from '../permissions/permissions';
 
 export interface ResolvedStagePlan {
   stepId: string;
@@ -305,12 +310,55 @@ export class ApprovalService {
   async listMyPendingApprovals(params: {
     userId: string;
     organizationId: string;
-  }): Promise<PendingApprovalTask[]> {
+  }): Promise<Array<PendingApprovalTask | PayrollPendingApprovalTask>> {
     const membership = await this.checkMembership(params.userId, params.organizationId);
-    return this.approvalRepository.listPendingTasksForUser({
+    const [formTasks, payrollTasks] = await Promise.all([
+      this.approvalRepository.listPendingTasksForUser({
       organizationId: params.organizationId,
       userId: params.userId,
       roleKey: membership.role_key,
+      }),
+      hasPermission(membership.role_key, 'payroll.read')
+        ? this.approvalRepository.listPendingPayrollTasksForUser?.({ organizationId: params.organizationId, userId: params.userId, roleKey: membership.role_key }) ?? Promise.resolve([])
+        : Promise.resolve([]),
+    ]);
+    return [...formTasks, ...payrollTasks];
+  }
+
+  async startWorkflowForPayroll(params: {
+    organizationId: string;
+    actorUserId: string;
+    subjectType: 'payroll_period' | 'payroll_statutory_rule_version';
+    subject: PayrollPeriodRow | PayrollStatutoryRuleRow;
+    workflow: WorkflowDefinition;
+  }) {
+    const membership = await this.checkMembership(params.actorUserId, params.organizationId);
+    if (!hasPermission(membership.role_key, 'payroll.manage') || params.subject.organization_id !== params.organizationId) {
+      throw new Error('PAYROLL_FORBIDDEN: Only tenant payroll administrators can submit payroll approvals.');
+    }
+    const workflow = normalizeWorkflowDefinition(params.workflow);
+    if (!workflow || !workflow.enabled || !workflow.steps.some((step) => step.type === 'approval') ||
+        workflow.steps.some((step) => !['start', 'approval', 'end'].includes(step.type)) ||
+        workflow.steps.some((step) => step.type === 'approval' && step.mode === 'parallel')) {
+      throw new Error('PAYROLL_WORKFLOW_INVALID: Use an enabled sequential workflow with approval stages only.');
+    }
+    const approvals = workflow.steps.filter((step) => step.type === 'approval');
+    if (approvals.some((step) => !step.assignees.length || step.assignees.some((assignee) =>
+      (assignee.type === 'role' && !['business_admin', 'super_admin'].includes(assignee.value ?? '')) ||
+      !['role', 'user'].includes(assignee.type)))) {
+      throw new Error('PAYROLL_WORKFLOW_INVALID: Assign every stage to a payroll administrator user or role.');
+    }
+    const schema: FormSchemaV1 = { ...structuredClone(MINIMAL_VALID_SCHEMA), workflow };
+    const plan = planWorkflowStart({ schema, fieldValues: {}, requesterUserId: params.actorUserId, referenceNumber: params.subject.id });
+    if (!plan.triggered || !plan.firstStage || plan.errors.length) {
+      throw new Error(`PAYROLL_WORKFLOW_INVALID: ${plan.errors.join('; ') || 'The workflow has no initial approval stage.'}`);
+    }
+    if (!this.approvalRepository.createPayrollApprovalInstanceWithInitialStage) throw new Error('PAYROLL_APPROVAL_UNAVAILABLE: Shared approval repository does not support payroll subjects.');
+    return this.approvalRepository.createPayrollApprovalInstanceWithInitialStage({
+      organizationId: params.organizationId, subjectType: params.subjectType, subjectId: params.subject.id,
+      actorUserId: params.actorUserId, workflow, cycleNumber: 1,
+      expectedRevision: 'revision' in params.subject ? params.subject.revision : undefined,
+      firstStage: plan.firstStage,
     });
   }
 
@@ -366,6 +414,11 @@ export class ApprovalService {
     }
 
     const { stage, instance, submission } = context;
+
+    if (instance.subject_type === 'payroll_period' || instance.subject_type === 'payroll_statutory_rule_version') {
+      return this.decidePayrollStage({ ...params, membership, context });
+    }
+    if (!submission) throw new Error('APPROVAL_SUBMISSION_NOT_FOUND: Associated form submission not found.');
 
     if (
       stage.organization_id !== params.organizationId ||
@@ -491,6 +544,55 @@ export class ApprovalService {
       nextStage,
       terminalSubmissionStatus,
       updatedFields,
+    });
+  }
+
+  private async decidePayrollStage(params: {
+    userId: string;
+    organizationId: string;
+    stageInstanceId: string;
+    decision: ApprovalDecisionValue;
+    comment?: string | null;
+    membership: Awaited<ReturnType<ApprovalService['checkMembership']>>;
+    context: NonNullable<Awaited<ReturnType<ApprovalRepository['getStageInstanceContext']>>>;
+  }): Promise<DecideApprovalStageResult> {
+    const { stage, instance } = params.context;
+    if (!hasPermission(params.membership.role_key, 'payroll.read') || !hasPermission(params.membership.role_key, 'payroll.manage')) {
+      throw new Error('PAYROLL_FORBIDDEN: Payroll review access is required.');
+    }
+    if (stage.organization_id !== params.organizationId || instance.organization_id !== params.organizationId) {
+      throw new Error('Unauthorized: Cross-tenant payroll approval access denied.');
+    }
+    if (instance.prevent_self_approval && instance.requested_by === params.userId) {
+      throw new Error('APPROVAL_SELF_APPROVAL: The payroll requester cannot approve their own item.');
+    }
+    if (stage.status !== 'active' || instance.status !== 'active') throw new Error('APPROVAL_STAGE_NOT_ACTIVE: Reload this payroll approval.');
+    if (!isActorAuthorizedForStage(stage, params.userId, params.membership.role_key)) throw new Error('Unauthorized: This user is not assigned to the payroll approval stage.');
+    const workflow = instance.workflow_snapshot;
+    if (!workflow) throw new Error('PAYROLL_WORKFLOW_MISSING: The immutable workflow snapshot is missing.');
+    const schema: FormSchemaV1 = { ...structuredClone(MINIMAL_VALID_SCHEMA), workflow };
+    const currentStep = findApprovalStepInSchema(schema, stage.stage_definition_id);
+    const comment = params.comment?.trim() ?? '';
+    if (params.decision === 'rejected' && !comment) throw new Error('COMMENT_REQUIRED: A reason is required to reject a payroll item.');
+    if (params.decision === 'approved' && currentStep?.requireCommentOnApprove && !comment) throw new Error('COMMENT_REQUIRED: A comment is required to approve this stage.');
+    if (params.decision === 'rejected' && currentStep?.requireCommentOnReject && !comment) throw new Error('COMMENT_REQUIRED: A comment is required to reject this stage.');
+    if (params.decision === 'returned' && currentStep?.requireCommentOnReturn && !comment) throw new Error('COMMENT_REQUIRED: A comment is required when returning for correction.');
+
+    let nextStage: ResolvedStagePlan | null = null;
+    if (params.decision === 'approved' && currentStep?.mode === 'sequential' && stage.assignee_index + 1 < currentStep.assignees.length) {
+      nextStage = buildStagePlanFromStep(currentStep, stage.assignee_index + 1, params.userId);
+    } else {
+      const traversal = advanceWorkflowFromApproval(workflow, stage.stage_definition_id, params.decision, {}, [], {
+        'system.status': 'under_review', 'system.reference_number': params.context.payrollPeriod?.starts_on ?? params.context.statutoryRule?.rule_key ?? '',
+      });
+      if (traversal.errors.length) throw new Error(`PAYROLL_WORKFLOW_INVALID: ${traversal.errors.join('; ')}`);
+      if (traversal.pausedAtApprovalStep) nextStage = buildStagePlanFromStep(traversal.pausedAtApprovalStep, 0, params.userId);
+    }
+    if (!this.approvalRepository.decidePayrollApprovalStage) throw new Error('PAYROLL_APPROVAL_UNAVAILABLE: Shared approval repository does not support payroll subjects.');
+    return this.approvalRepository.decidePayrollApprovalStage({
+      organizationId: params.organizationId, stageInstanceId: stage.id, actorUserId: params.userId,
+      actorRoleKey: params.membership.role_key, decision: params.decision, comment: comment || null,
+      nextStage, terminalSubmissionStatus: null,
     });
   }
 

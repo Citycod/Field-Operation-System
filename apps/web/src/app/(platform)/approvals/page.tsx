@@ -14,13 +14,13 @@ import {
 import { Badge, Button, EmptyState } from "@field/ui";
 import { useAuth } from "@/lib/auth/auth-context";
 import { SubmissionDetailDrawer } from "@/components/submissions/submission-detail-drawer";
-import type { PendingApprovalTask } from "@/lib/repositories/approval-repository";
+import type { ApprovalTask } from "@/lib/repositories/approval-repository";
 
 export default function ApprovalsPage() {
   const { activeOrganization, isLoading: authLoading } = useAuth();
   const activeOrganizationId = activeOrganization?.id ?? null;
 
-  const [tasks, setTasks] = useState<PendingApprovalTask[]>([]);
+  const [tasks, setTasks] = useState<ApprovalTask[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -63,6 +63,12 @@ export default function ApprovalsPage() {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return tasks;
     return tasks.filter((task) => {
+      if ("subjectType" in task) {
+        const title = task.subjectType === "payroll_period"
+          ? `Payroll period ${task.payrollPeriod?.starts_on ?? ""} ${task.payrollPeriod?.ends_on ?? ""}`
+          : `Statutory rule ${task.statutoryRule?.name ?? ""} ${task.statutoryRule?.rule_key ?? ""}`;
+        return title.toLowerCase().includes(q) || task.stage.stage_name.toLowerCase().includes(q);
+      }
       const ref = task.submission.reference_number?.toLowerCase() ?? "";
       const formTitle = task.formTitle.toLowerCase();
       const stageName = task.stage.stage_name.toLowerCase();
@@ -80,6 +86,18 @@ export default function ApprovalsPage() {
           minute: "2-digit",
         })
       : "—";
+
+  async function decidePayroll(stageId: string, decision: "approve" | "reject") {
+    const comment = decision === "reject" ? window.prompt("Reason for rejection (required):") : window.prompt("Review comment (optional):");
+    if (comment === null || (decision === "reject" && !comment.trim())) return;
+    const response = await fetch(`/api/approval-stages/${encodeURIComponent(stageId)}/${decision}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ organizationId: activeOrganizationId, comment }),
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || "Unable to record payroll decision.");
+    await loadTasks();
+  }
 
   return (
     <div className="mx-auto max-w-7xl space-y-4">
@@ -236,6 +254,19 @@ export default function ApprovalsPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredTasks.map((task) => (
+                  "subjectType" in task ? (
+                  <tr key={task.stage.id} className="hover:bg-slate-50">
+                    <td className="px-4 py-3 font-mono font-medium text-slate-900">{task.subjectType === "payroll_period" ? `Payroll · ${task.payrollPeriod?.starts_on ?? "period"}` : `Rule · ${task.statutoryRule?.rule_key ?? "statutory"}`}</td>
+                    <td className="px-4 py-3 font-medium text-slate-800">{task.subjectType === "payroll_period" ? `Payroll period ${task.payrollPeriod?.starts_on ?? ""} – ${task.payrollPeriod?.ends_on ?? ""}` : `${task.statutoryRule?.name ?? "Statutory rule"} · ${task.statutoryRule?.jurisdiction ?? ""} · ${task.statutoryRule?.category ?? ""}`}</td>
+                    <td className="px-4 py-3"><Clock className="mr-1 inline h-3.5 w-3.5 text-amber-600" />{task.stage.stage_name} (Cycle #{task.instance.cycle_number})</td>
+                    <td className="px-4 py-3">{task.stage.assigned_approver_id ? "Assigned to you" : `Role: ${task.stage.assigned_role_key ?? "assigned"}`}</td>
+                    <td className="px-4 py-3 text-slate-500">{formatDate(task.stage.started_at || task.stage.created_at)}</td>
+                    <td className="px-4 py-3 text-right"><div className="flex justify-end gap-2">
+                      <button type="button" className="rounded border border-slate-300 px-2 py-1" onClick={() => { void decidePayroll(task.stage.id, "reject").catch((err) => setError(err.message)); }}>Reject</button>
+                      <button type="button" className="rounded bg-blue-700 px-2 py-1 font-semibold text-white" onClick={() => { void decidePayroll(task.stage.id, "approve").catch((err) => setError(err.message)); }}>Review &amp; Approve</button>
+                    </div></td>
+                  </tr>
+                  ) : (
                   <tr
                     key={task.stage.id}
                     onClick={() => setSelectedSubmissionId(task.submission.id)}
@@ -289,6 +320,7 @@ export default function ApprovalsPage() {
                       </button>
                     </td>
                   </tr>
+                  )
                 ))}
               </tbody>
             </table>

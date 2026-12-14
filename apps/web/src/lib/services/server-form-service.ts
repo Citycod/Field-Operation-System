@@ -5,10 +5,12 @@ import { SupabaseFormRepository } from "@/lib/repositories/supabase/supabase-for
 import { SupabaseMembershipRepository } from "@/lib/repositories/supabase/supabase-membership-repository";
 import { SupabaseSubmissionRepository } from "@/lib/repositories/supabase/supabase-submission-repository";
 import { SupabaseApprovalRepository } from "@/lib/repositories/supabase/supabase-approval-repository";
+import { SupabaseFormulaRepository } from "@/lib/repositories/supabase/supabase-formula-repository";
 import { createServerAuditLogWriter } from "@/lib/repositories/supabase/supabase-server-audit-writer";
 import { FormService } from "./form-service";
 import { SubmissionService } from "./submission-service";
 import { ApprovalService } from "./approval-service";
+import { FormulaLibraryService } from "./formula-library-service";
 import type { Database } from "@field/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -30,6 +32,10 @@ export async function authenticatedFormService() {
       new SupabaseMembershipRepository(repositoryClient),
       new SupabaseSubmissionRepository(repositoryClient),
       createServerAuditLogWriter(),
+      new FormulaLibraryService(
+        new SupabaseFormulaRepository(createAdminClient()),
+        new SupabaseMembershipRepository(repositoryClient),
+      ),
     ),
   };
 }
@@ -50,6 +56,7 @@ export async function authenticatedSubmissionService() {
       new SupabaseMembershipRepository(repositoryClient),
       new SupabaseApprovalRepository(repositoryClient),
       createServerAuditLogWriter(),
+      new SupabaseFormulaRepository(createAdminClient()),
     ),
   };
 }
@@ -66,7 +73,7 @@ export async function authenticatedApprovalService() {
     userId: user.id,
     service: new ApprovalService(
       new SupabaseFormRepository(repositoryClient),
-      new SupabaseApprovalRepository(repositoryClient),
+      new SupabaseApprovalRepository(repositoryClient, createAdminClient()),
       new SupabaseMembershipRepository(repositoryClient),
     ),
   };
@@ -91,5 +98,6 @@ export function publicSubmissionService() {
     undefined,
     approvalRepo,
     createServerAuditLogWriter(repositoryClient),
+    new SupabaseFormulaRepository(repositoryClient),
   );
 }

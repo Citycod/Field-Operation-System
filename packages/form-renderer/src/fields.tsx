@@ -11,6 +11,7 @@ import type { FieldValue, LookupProvider, LocalFile } from "./types";
 import { filesFromList, fileError } from "./model";
 
 export interface FieldProps {
+  decimalInputs?: boolean;
   field: FieldDefinition;
   id: string;
   value?: FieldValue;
@@ -63,7 +64,7 @@ function NumericField(p: FieldProps) {
       step="any"
       value={text(p.value)}
       onChange={(e) =>
-        p.onChange(e.target.value === "" ? "" : e.target.valueAsNumber)
+        p.onChange(e.target.value === "" ? "" : p.decimalInputs ? e.target.value : e.target.valueAsNumber)
       }
     />
   );

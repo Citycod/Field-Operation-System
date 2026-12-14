@@ -24,6 +24,7 @@ import {
 } from "./model";
 import { FieldControl } from "./fields";
 interface TabProps {
+  decimalInputs?: boolean;
   value: RendererValue;
   mode: RendererMode;
   onChange: (value: RendererValue) => void;
@@ -100,6 +101,7 @@ export function DetailsTab({
                   {columns.map((col) => (
                     <td key={col.id}>
                       <FieldControl
+                        decimalInputs={p.decimalInputs}
                         field={columnField(col)}
                         validationPath={`details.${tab.key}.${row.id}.${col.key}`}
                         id={`${p.prefix}-${row.id}-${col.id}`}

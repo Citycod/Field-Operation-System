@@ -18,6 +18,8 @@ import type { AuditLogWriter } from '../../repositories/audit-log-repository';
 import type { MembershipRepository } from '../../repositories/membership-repository';
 import type { OrganizationMembership, PlatformRole, RecordAuditEventInput } from '@field/types';
 import { createDefaultFlowWorkflow, type FormSchemaV1 } from '@field/form-engine';
+import type { FormulaRepository } from '../../repositories/formula-repository';
+import { hashFormulaSnapshot } from '../formula-library-service';
 
 class MockMembershipRepository implements MembershipRepository {
   private memberships = new Map<string, { role_key: PlatformRole; status: 'active' | 'invited' | 'disabled' }>();
@@ -912,6 +914,115 @@ describe('Authenticated Submissions Service & Repository Suite', () => {
     });
   });
 
+  it('recomputes decimal grid rows and totals before persistence and rejects invalid rows', async () => {
+    const version = formRepo.versions.get(formEquipmentId)!.find(v => v.id === formVersionEquipmentV2)!;
+    formRepo.forms.get(formEquipmentId)!.is_public = true;
+    const schema = structuredClone(equipmentSchemaV1);
+    const policy = { id: 'test-only', scale: 2, significantDigits: 40, rounding: 'half-even' as const, roundingStage: 'result' as const };
+    schema.header.sections[0].fields.push({ id: 'f_sum', key: 'sum', label: 'Sum', type: 'calculated', order: 2, calculationConfig: { operation: 'sum', source: 'parts.amount', execution: { version: 2, language: 'expression', policy } } });
+    const tab = schema.tabs[0]; if (tab.type !== 'details') throw Error();
+    tab.configuration.columns.push({ id: 'col_amount', key: 'amount', label: 'Amount', type: 'calculated', order: 2, required: true, calculationConfig: { operation: 'custom', formula: 'row.cost * 3', execution: { version: 2, language: 'expression', policy } } });
+    version.schema_jsonb = schema;
+    const result = await service.submitPublicForm('equipment_inspection', { fields: { equipment_name: 'Synthetic', sum: '999' }, details: { parts: [{ id: 'r1', values: { part_name: 'A', cost: '0.10', amount: '999' } }, { id: 'r2', values: { part_name: 'B', cost: '0.20' } }] } });
+    const stored = await submissionRepo.getSubmissionById(result.submissionId, tenantA);
+    expect((stored!.data_jsonb.fields as Record<string, unknown>).sum).toBe('0.90');
+    expect((await submissionRepo.getSubmissionDetailRows(result.submissionId, tenantA)).map(row => row.data_jsonb.amount)).toEqual(['0.30', '0.60']);
+    const count = submissionRepo.submissions.size;
+    await expect(service.submitPublicForm('equipment_inspection', { fields: { equipment_name: 'Synthetic' }, details: { parts: [{ id: 'r1', values: { part_name: 'A' } }] } })).rejects.toThrow('Missing value');
+    expect(submissionRepo.submissions.size).toBe(count);
+  });
+
+  it('stores authoritative reusable formula provenance and blocks revoked versions', async () => {
+    const schema = structuredClone(equipmentSchemaV1);
+    const policy = { id: 'approved-sample', scale: 2, significantDigits: 40, rounding: 'half-even' as const, roundingStage: 'result' as const };
+    const base = { id: 'formula-version-1', formulaId: 'formula-1', version: 1, engineVersion: 'expression-v2' as const,
+      expression: 'amount * rate / 100', parameters: [{ key: 'amount', type: 'decimal' as const, required: true }, { key: 'rate', type: 'decimal' as const, required: true }],
+      output: { type: 'decimal' as const, policy, roundingScope: 'form-result' as const }, dependencies: [] };
+    const snapshot = { ...base, contentHash: hashFormulaSnapshot(base) };
+    schema.formulaPins = [{ rootVersionId: base.id, versions: [snapshot] }];
+    schema.header.sections[0].fields.push({ id: 'f_vat', key: 'vat', label: 'VAT', type: 'calculated', order: 2,
+      calculationConfig: { operation: 'custom', execution: { version: 2, language: 'reusable', formulaVersionId: base.id,
+        inputs: { amount: { kind: 'reference', ref: 'fields.rating' }, rate: { kind: 'constant', value: '7.5' } }, policy } } });
+    formRepo.versions.get(formEquipmentId)!.find(v => v.id === formVersionEquipmentV2)!.schema_jsonb = schema;
+    formRepo.forms.get(formEquipmentId)!.is_public = true;
+    let revoked = false;
+    const formulaRepo = { getVersion: async (organizationId: string, versionId: string) => organizationId === tenantA && versionId === base.id
+      ? { id: base.id, formula_id: base.formulaId, version_number: 1, status: 'published', revoked_at: revoked ? 'now' : null, snapshot_jsonb: snapshot }
+      : null } as FormulaRepository;
+    const guarded = new SubmissionService(formRepo, submissionRepo, membershipRepo, undefined, undefined, formulaRepo);
+    const result = await guarded.submitPublicForm('equipment_inspection', { fields: { equipment_name: 'Synthetic', rating: '0.10', vat: '999' } });
+    const stored = await submissionRepo.getSubmissionById(result.submissionId, tenantA);
+    expect((stored!.data_jsonb.fields as Record<string, unknown>).vat).toBe('0.01');
+    expect(stored!.data_jsonb.formulaProvenance).toEqual([{ path: 'fields.vat', formulaVersionId: base.id,
+      engineVersion: 'expression-v2', contentHash: snapshot.contentHash, inputValues: { amount: '0.10', rate: '7.5' }, result: '0.01' }]);
+    revoked = true;
+    await expect(guarded.submitPublicForm('equipment_inspection', { fields: { equipment_name: 'Synthetic', rating: '0.10' } })).rejects.toThrow('FORMULA_UNAVAILABLE');
+    expect(submissionRepo.submissions.size).toBe(1);
+  });
+
+  describe('V-02 authoritative conditional validation', () => {
+    function installConditionalSchema() {
+      const schema = structuredClone(equipmentSchemaV1);
+      schema.header.sections[0].fields.push(
+        { id: 'f_doubled', key: 'doubled', label: 'Doubled', type: 'calculated', order: 2, calculationConfig: { operation: 'custom', formula: 'rating * 2', execution: { version: 2, language: 'expression', policy: { id: 'regression-only', scale: 2, significantDigits: 40, rounding: 'half-even', roundingStage: 'result' } } } },
+        { id: 'f_note', key: 'note', label: 'Review note', type: 'text', order: 3 },
+      );
+      schema.rules = [{ id: 'require_note', key: 'require_note', name: 'Require note', conditions: [{ fieldId: 'f_doubled', operator: 'greaterThan', value: 10 }], actions: [{ targetFieldId: 'f_note', action: 'require' }] }];
+      formRepo.versions.get(formEquipmentId)!.find(v => v.id === formVersionEquipmentV2)!.schema_jsonb = schema;
+      formRepo.forms.get(formEquipmentId)!.is_public = true;
+      return schema;
+    }
+    it('rejects a missing required note using recomputed totals, ignoring tampered key/ID results', async () => {
+      installConditionalSchema();
+      const count = submissionRepo.submissions.size;
+      await expect(service.submitPublicForm('equipment_inspection', { fields: { equipment_name: 'Synthetic', rating: '10', doubled: '0', f_doubled: '0' } })).rejects.toThrow('"Review note" is required');
+      expect(submissionRepo.submissions.size).toBe(count);
+    });
+    it('persists authoritative results only after the conditional requirement is satisfied', async () => {
+      installConditionalSchema();
+      const result = await service.submitPublicForm('equipment_inspection', { fields: { equipment_name: 'Synthetic', rating: '10', doubled: '0', note: 'Reviewed' } });
+      const stored = await submissionRepo.getSubmissionById(result.submissionId, tenantA);
+      expect(stored!.data_jsonb.fields).toMatchObject({ doubled: '20.00', note: 'Reviewed' });
+    });
+    it('does not let a forged high result spuriously require a note', async () => {
+      installConditionalSchema();
+      const result = await service.submitPublicForm('equipment_inspection', { fields: { equipment_name: 'Synthetic', rating: '2', doubled: '999' } });
+      const stored = await submissionRepo.getSubmissionById(result.submissionId, tenantA);
+      expect(stored!.data_jsonb.fields).toMatchObject({ doubled: '4.00' });
+    });
+    it('respects hiding a statically required field using authoritative calculated values', async () => {
+      const schema = installConditionalSchema();
+      schema.header.sections[0].fields.find(f => f.key === 'note')!.required = true;
+      schema.rules[0].actions = [{ targetFieldId: 'f_note', action: 'hide' }];
+      await expect(service.submitPublicForm('equipment_inspection', { fields: { equipment_name: 'Synthetic', rating: '10', doubled: '0' } })).resolves.toHaveProperty('submissionId');
+    });
+    it('rejects failed calculations and invalid input types without creating records', async () => {
+      const schema = installConditionalSchema();
+      const total = schema.header.sections[0].fields.find(f => f.type === 'calculated')!;
+      if (total.type !== 'calculated') throw Error();
+      total.calculationConfig.formula = 'rating / 0';
+      const count = submissionRepo.submissions.size;
+      await expect(service.submitPublicForm('equipment_inspection', { fields: { equipment_name: 'Synthetic', rating: '10', doubled: '0', note: 'Reviewed' } })).rejects.toThrow('Division by zero');
+      await expect(service.submitPublicForm('equipment_inspection', { fields: { equipment_name: 'Synthetic', rating: true, note: 'Reviewed' } })).rejects.toThrow('valid number');
+      expect(submissionRepo.submissions.size).toBe(count);
+    });
+    it('enforces authoritative requirements on authenticated submission and historical resubmission', async () => {
+      installConditionalSchema();
+      const fields = { equipment_name: 'Synthetic', rating: '10', doubled: '0' };
+      const count = submissionRepo.submissions.size;
+      await expect(service.submitAuthenticatedForm({ userId: adminUser, organizationId: tenantA, formId: formEquipmentId, payload: { fields } })).rejects.toThrow('"Review note" is required');
+      expect(submissionRepo.submissions.size).toBe(count);
+      const created = await service.submitAuthenticatedForm({ userId: adminUser, organizationId: tenantA, formId: formEquipmentId, payload: { fields: { ...fields, rating: '2' } } });
+      const returned = submissionRepo.submissions.get(created.submission.id)!;
+      returned.status = 'returned';
+      const previousData = structuredClone(returned.data_jsonb);
+      await expect(service.resubmitSubmission({ userId: adminUser, organizationId: tenantA, submissionId: returned.id, payload: { fields } })).rejects.toThrow('"Review note" is required');
+      expect(returned.status).toBe('returned');
+      expect(returned.data_jsonb).toEqual(previousData);
+      expect(submissionRepo.submissions.size).toBe(count + 1);
+    });
+  });
+
   describe('Dropdown canonical validation and server-side calculated field enforcement', () => {
     it('accepts canonical option key and rejects mutable display label on submission', () => {
       const dropdownOptions = {
@@ -1080,7 +1191,7 @@ describe('Authenticated Submissions Service & Repository Suite', () => {
       expect((persisted?.data_jsonb.fields as any)['interest_payable']).toBe(29589.04);
     });
 
-    it('sets calculated field to null and does not crash when formula encounters division by zero on submission', async () => {
+    it('rejects division by zero before persisting a submission', async () => {
       const formKey = 'div_zero_test';
       const divFormId = 'form_div_zero_id';
 
@@ -1157,16 +1268,14 @@ describe('Authenticated Submissions Service & Repository Suite', () => {
       formRepo.versions.set(divFormId, [publishedVer]);
 
       // Submit with denominator 0
-      const submitRes = await service.submitPublicForm(formKey, {
+      const before = submissionRepo.submissions.size;
+      await expect(service.submitPublicForm(formKey, {
         fields: {
           numerator: 100,
           denominator: 0,
         },
-      });
-
-      const persisted = await submissionRepo.getSubmissionById(submitRes.submissionId, tenantA);
-      // Division by zero evaluates to null, not 0 or NaN
-      expect((persisted?.data_jsonb.fields as any)['ratio']).toBeNull();
+      })).rejects.toThrow('Division by zero');
+      expect(submissionRepo.submissions.size).toBe(before);
     });
   });
 

@@ -1,3 +1,23 @@
+.fb-calculation-editor { min-width: 0; }
+.fb-calculation-editor .fb-formula-mode-toggle > button[aria-pressed="true"] { background: var(--fb-blue); color: white; }
+.fb-advanced-calculation { container-type: inline-size; min-width: 0; }
+.fb-advanced-calculation label { display: grid; gap: 4px; margin: 8px 0; min-width: 0; }
+.fb-advanced-calculation input, .fb-advanced-calculation select, .fb-advanced-calculation textarea { width: 100%; min-width: 0; max-width: 100%; border: 1px solid var(--fb-line); border-radius: 4px; padding: 7px; background: white; color: var(--fb-ink); }
+.fb-advanced-calculation textarea { resize: vertical; font-family: ui-monospace, monospace; line-height: 1.5; }
+.fb-advanced-calculation button { border: 1px solid var(--fb-line); border-radius: 4px; background: white; padding: 6px 8px; color: var(--fb-ink); }
+.fb-advanced-calculation button:hover { border-color: var(--fb-blue); }
+.fb-advanced-calculation .fb-btn-inline-fix { background: var(--fb-blue); border-color: var(--fb-blue); color: white; }
+.fb-advanced-calculation button[aria-pressed="true"] { background: var(--fb-blue-soft); border-color: var(--fb-blue); }
+.fb-calc-group { border-top: 1px solid var(--fb-line); padding: 10px 0; margin-top: 8px; }
+.fb-calc-group summary { cursor: pointer; font-weight: 650; padding: 3px 0; }
+.fb-calc-two-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.fb-calc-browser { display: grid; gap: 6px; max-height: 210px; overflow-y: auto; }
+.fb-calc-browser button { display: grid; text-align: left; gap: 2px; overflow-wrap: anywhere; }
+.fb-calc-browser code, .fb-calc-reference-list { overflow-wrap: anywhere; font-size: 11px; }
+.fb-calc-variable { border-bottom: 1px solid var(--fb-line); padding-bottom: 8px; }
+.fb-calc-test-result { border-left: 3px solid var(--fb-blue); padding: 8px; margin-top: 8px; background: var(--fb-blue-soft); overflow-wrap: anywhere; }
+.fb-calc-test-result output { display: block; font-family: ui-monospace, monospace; margin-top: 6px; }
+@container (max-width: 330px) { .fb-calc-two-columns { grid-template-columns: minmax(0, 1fr); } }
 .fb-root {
   --fb-blue: #1d5bf0;
   --fb-blue-dark: #0f43c2;
@@ -4218,3 +4238,42 @@
 
 
 
+.fb-reusable-formula {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.fb-reusable-formula > label,
+.fb-reusable-param label,
+.fb-reusable-test label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  color: #334155;
+}
+.fb-reusable-formula input,
+.fb-reusable-formula select {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #fff;
+  padding: 5px 8px;
+  color: #0f172a;
+}
+.fb-reusable-formula button {
+  min-height: 34px;
+  width: fit-content;
+  border: 1px solid #1d4ed8;
+  border-radius: 4px;
+  background: #1d4ed8;
+  padding: 5px 12px;
+  color: #fff;
+}
+.fb-reusable-formula a { color: #1d4ed8; text-decoration: underline; }
+.fb-reusable-params,
+.fb-reusable-test { display: grid; gap: 8px; border-top: 1px solid #e2e8f0; padding-top: 10px; }
+.fb-reusable-param { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+.fb-reusable-test output { color: #1e40af; font-weight: 600; }

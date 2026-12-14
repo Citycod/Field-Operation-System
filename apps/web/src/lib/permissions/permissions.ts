@@ -2,6 +2,12 @@ import { PermissionKey, PlatformRole } from '@field/types';
 
 const ROLE_PERMISSIONS: Record<PlatformRole, PermissionKey[]> = {
   super_admin: [
+    'formulas.author',
+    'formulas.publish',
+    'formulas.manage_access',
+    'formulas.use',
+    'payroll.read',
+    'payroll.manage',
     'forms.read',
     'forms.create',
     'forms.edit',
@@ -15,6 +21,12 @@ const ROLE_PERMISSIONS: Record<PlatformRole, PermissionKey[]> = {
     'approvals.decide',
   ],
   business_admin: [
+    'formulas.author',
+    'formulas.publish',
+    'formulas.manage_access',
+    'formulas.use',
+    'payroll.read',
+    'payroll.manage',
     'forms.read',
     'forms.create',
     'forms.edit',
@@ -28,6 +40,7 @@ const ROLE_PERMISSIONS: Record<PlatformRole, PermissionKey[]> = {
     'approvals.decide',
   ],
   manager: [
+    'formulas.use',
     'forms.read',
     'data_sources.read',
     'submissions.create',

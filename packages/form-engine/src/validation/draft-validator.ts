@@ -7,6 +7,8 @@ import { validateRulesSemantic, validateCalculationsSemantic } from './rules-val
 import { validateListViewSemantic } from './list-view-validator';
 import { validateWorkflowSemantic } from './workflow-validator';
 import { parseFormula } from '../rules/formula-evaluator';
+import { validateCalculationExecution } from '../rules/schema-calculations';
+import type { CalculationConfig } from '../schema/fields';
 
 const VALID_FIELD_TYPES = ['text', 'textarea', 'number', 'currency', 'date', 'dropdown', 'checkbox', 'lookup', 'file', 'calculated'] as const;
 const VALID_TAB_TYPES = ['form', 'details', 'notes', 'documents'] as const;
@@ -114,7 +116,10 @@ export function validateDraftSchema(schema: unknown): ValidationResult {
         if (!c.operation || !validOps.includes(c.operation as string)) {
           errors.push({ path: `${path}.calculationConfig.operation`, message: `Invalid calculation operation: ${c.operation}`, code: 'INVALID_CALCULATION_CONFIG' });
         }
-        if (c.formula && typeof c.formula === 'string') {
+        for (const message of validateCalculationExecution(c as unknown as CalculationConfig)) {
+          errors.push({ path: `${path}.calculationConfig.execution`, message, code: 'INVALID_CALCULATION_CONFIG' });
+        }
+        if (!c.execution && c.formula && typeof c.formula === 'string') {
           const pRes = parseFormula(c.formula);
           if (pRes.errors.length > 0) {
             errors.push({

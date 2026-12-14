@@ -214,6 +214,7 @@ export function validateCalculationsSemantic(
 
   for (const field of calcFields) {
     const config = field.calculationConfig;
+    if (config?.execution) continue;
     const path = `field[${field.id}].calculationConfig`;
 
     if (!config || typeof config !== 'object') {

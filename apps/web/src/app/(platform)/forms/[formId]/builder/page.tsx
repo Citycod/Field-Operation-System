@@ -542,6 +542,7 @@ export default function ProductionFormBuilderPage() {
         <FormBuilder
           key={data.draft.id}
           initialSchema={data.draft.schema_jsonb as FormSchemaV1}
+          organizationId={activeOrganizationId}
           dataSources={dataSources}
           organizationMembers={organizationMembers}
           lookupProvider={lookupProvider}

@@ -9,7 +9,9 @@ import {
   normalizeWorkflowDefinition,
   FormSchemaV1,
   generateUniqueFieldKey,
+  schemaReusableFormulaVersionIds,
 } from '@field/form-engine';
+import type { FormulaLibraryService } from './formula-library-service';
 import { OrganizationMembership, OrganizationMemberRosterItem } from '@field/types';
 import {
   buildFormExportEnvelope,
@@ -36,6 +38,7 @@ export class FormService {
     private membershipRepository: MembershipRepository,
     private submissionRepository?: SubmissionRepository,
     private auditLogWriter?: AuditLogWriter,
+    private formulaLibrary?: FormulaLibraryService,
   ) {}
 
   private async recordAudit(params: {
@@ -749,11 +752,33 @@ export class FormService {
       );
     }
 
-    const publishValidation = validatePublishableSchema(draft.schema_jsonb, {
+    const formulaVersionIds = schemaReusableFormulaVersionIds(draft.schema_jsonb);
+    let schemaForPublish = draft.schema_jsonb;
+    if (formulaVersionIds.length) {
+      if (!this.formulaLibrary) throw new Error('Cannot publish: Formula library verification is unavailable.');
+      const formulaPins = await Promise.all(formulaVersionIds.map(versionId =>
+        this.formulaLibrary!.pinForForm(params.userId, params.organizationId, versionId)));
+      schemaForPublish = { ...draft.schema_jsonb, formulaPins };
+    } else if (draft.schema_jsonb.formulaPins?.length) {
+      // A cloned draft may retain pins after the calculation is removed.
+      schemaForPublish = { ...draft.schema_jsonb, formulaPins: [] };
+    }
+    const publishValidation = validatePublishableSchema(schemaForPublish, {
       activeMemberUserIds,
+      verifiedFormulaPins: formulaVersionIds.length > 0,
     });
     if (!publishValidation.valid) {
       throw new Error(`Cannot publish: Schema has semantic errors: ${JSON.stringify(publishValidation.errors)}`);
+    }
+
+    if (schemaForPublish !== draft.schema_jsonb) {
+      await this.formRepository.saveDraft({
+        versionId: draft.id,
+        formId: params.formId,
+        organizationId: params.organizationId,
+        schema: schemaForPublish,
+        changeNote: params.changeNote ?? draft.change_note ?? undefined,
+      });
     }
 
     await this.formRepository.publishVersion({

@@ -1,6 +1,8 @@
 import {
   validateDraftSchema,
   evaluateRules,
+  isDecimalInput,
+  compareDecimalInputs,
   type FormSchemaV1,
   type FieldDefinition,
   type DetailsColumnDefinition,
@@ -162,7 +164,7 @@ export function validateValue(
   lookupOptionsByFieldId?: Readonly<Record<string, readonly OptionItem[]>>,
 ): ValueError[] {
   const errors: ValueError[] = [];
-  const allFieldDefs = allFields(schema);
+  const allFieldDefs = [...allFields(schema), ...schema.tabs.flatMap(tab => tab.type === 'details' ? tab.configuration.columns.map(columnField) : [])];
   const ruleEffects = evaluateRules(schema.rules, value.fields, allFieldDefs);
 
   function field(
@@ -186,12 +188,13 @@ export function validateValue(
       message = "This field is required.";
     if (!empty) {
       if (["number", "currency"].includes(f.type)) {
-        if (typeof v !== "number" || !Number.isFinite(v))
+        const decimalMode = allFieldDefs.some(field => field.type === 'calculated' && !!field.calculationConfig.execution);
+        if (!(decimalMode ? isDecimalInput(v) : typeof v === 'number' && Number.isFinite(v)))
           message = "Enter a valid number.";
         else if (f.type === "number" || f.type === "currency") {
-          if (f.validation?.min !== undefined && v < f.validation.min)
+          if (f.validation?.min !== undefined && (decimalMode ? compareDecimalInputs(v, f.validation.min) < 0 : (v as number) < f.validation.min))
             message = `Minimum value is ${f.validation.min}.`;
-          if (f.validation?.max !== undefined && v > f.validation.max)
+          if (f.validation?.max !== undefined && (decimalMode ? compareDecimalInputs(v, f.validation.max) > 0 : (v as number) > f.validation.max))
             message = `Maximum value is ${f.validation.max}.`;
         }
       }

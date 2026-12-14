@@ -20,10 +20,13 @@ import { buildSubmissionsCsv } from '../forms/csv-export';
 import {
   FormSchemaV1,
   evaluateRules,
-  evaluateCalculations,
+  evaluateSchemaCalculations,
   FieldDefinition,
   DetailsTabDefinition,
+  schemaReusableFormulaVersionIds,
 } from '@field/form-engine';
+import type { FormulaRepository } from '../repositories/formula-repository';
+import { verifyPublishedFormulaPins } from './formula-library-service';
 
 export interface SubmitFormPayload {
   fields: Record<string, unknown>;
@@ -86,7 +89,14 @@ export class SubmissionService {
     private readonly membershipRepository?: MembershipRepository,
     private readonly approvalRepository?: ApprovalRepository,
     private readonly auditLogWriter?: AuditLogWriter,
+    private readonly formulaRepository?: FormulaRepository,
   ) {}
+
+  private async verifyFormulaPins(organizationId: string, schema: FormSchemaV1) {
+    if (!schemaReusableFormulaVersionIds(schema).length) return;
+    if (!this.formulaRepository) throw new Error('FORMULA_UNAVAILABLE: Formula verification service is unavailable.');
+    await verifyPublishedFormulaPins(this.formulaRepository, organizationId, schema);
+  }
 
   private async recordAudit(params: {
     organizationId: string;
@@ -245,17 +255,24 @@ export class SubmissionService {
     return null;
   }
 
-  private validateSubmissionData(schema: FormSchemaV1, data: Record<string, unknown>): string[] {
+  private validateSubmissionData(
+    schema: FormSchemaV1,
+    data: Record<string, unknown>,
+    phase: 'inputs' | 'conditional' = 'conditional',
+  ): string[] {
     const errors: string[] = [];
     const allFields = this.collectAllFields(schema);
 
-    // Evaluate dynamic rules to account for conditional visibility and requirements
-    const ruleEvaluation = evaluateRules(schema.rules || [], data, allFields);
+    // Conditional visibility/requirements must see authoritative derived values.
+    // The input pass checks supplied types/bounds without premature requirements.
+    const ruleEvaluation = phase === 'conditional'
+      ? evaluateRules(schema.rules || [], data, allFields)
+      : undefined;
 
     for (const field of allFields) {
       if (field.type === 'calculated') continue;
 
-      const state = ruleEvaluation.fieldStates[field.key] || ruleEvaluation.fieldStates[field.id] || {};
+      const state = ruleEvaluation?.fieldStates[field.key] || ruleEvaluation?.fieldStates[field.id] || {};
       const isHidden = state.hidden === true;
       if (isHidden) continue; // Hidden fields are not required
 
@@ -263,7 +280,7 @@ export class SubmissionService {
       const val = data[field.key];
       const label = field.label || field.key;
 
-      if (isRequired) {
+      if (phase === 'conditional' && isRequired) {
         if (val === undefined || val === null || val === '') {
           errors.push(`"${label}" is required.`);
           continue;
@@ -299,7 +316,7 @@ export class SubmissionService {
     );
 
     for (const tab of detailsTabs) {
-      const rawRows = rawDetails?.[tab.id];
+      const rawRows = rawDetails?.[tab.key] ?? rawDetails?.[tab.id];
       const rows = Array.isArray(rawRows) ? rawRows : [];
 
       if (tab.configuration.minRows !== undefined && rows.length < tab.configuration.minRows) {
@@ -321,6 +338,7 @@ export class SubmissionService {
         const sanitizedRow: Record<string, unknown> = {};
 
         for (const col of tab.configuration.columns) {
+          if (col.type === 'calculated') continue;
           if (
             col.key === '__proto__' ||
             col.key === 'constructor' ||
@@ -379,17 +397,53 @@ export class SubmissionService {
       detailsForCalc,
     } = this.validateAndSanitizeDetails(schema, payload.details);
 
-    const fieldErrors = this.validateSubmissionData(schema, sanitizedFields);
+    const fieldErrors = this.validateSubmissionData(schema, sanitizedFields, 'inputs');
     const allErrors = [...fieldErrors, ...detailErrors];
     if (allErrors.length > 0) {
       throw new Error(`Submission validation failed: ${allErrors.join(', ')}`);
     }
 
     // Recompute calculated fields strictly server-side from validated values
-    const calcResult = evaluateCalculations(allFields, sanitizedFields, detailsForCalc);
-    for (const [calcKey, calcVal] of Object.entries(calcResult.values)) {
-      if (calcVal !== undefined) {
-        sanitizedFields[calcKey] = calcVal;
+    const calcResult = evaluateSchemaCalculations(schema, {
+      fields: sanitizedFields,
+      details: Object.fromEntries(Object.entries(detailsForCalc).map(([key, rows]) => [key, rows.map((values, index) => ({ id: String(index), values }))])),
+    });
+    if (calcResult.errors.length) {
+      throw new Error(`Submission validation failed: ${calcResult.errors.map(issue => `${issue.path}: ${issue.message}`).join('; ')}`);
+    }
+    Object.assign(sanitizedFields, calcResult.fields);
+    const conditionalErrors = this.validateSubmissionData(schema, sanitizedFields);
+    if (conditionalErrors.length) {
+      throw new Error(`Submission validation failed: ${conditionalErrors.join(', ')}`);
+    }
+    for (const row of detailRows) {
+      const tab = schema.tabs.find(tab => tab.id === row.tabId);
+      if (tab) row.dataJsonb = calcResult.details[tab.key][row.rowOrder].values;
+    }
+
+    const formulaProvenance: Array<Record<string, unknown>> = [];
+    const capture = (field: FieldDefinition | DetailsTabDefinition['configuration']['columns'][number], values: Record<string, unknown>, path: string) => {
+      if (field.type !== 'calculated' || field.calculationConfig?.execution?.language !== 'reusable') return;
+      const execution = field.calculationConfig.execution;
+      const pin = schema.formulaPins?.find(p => p.rootVersionId === execution.formulaVersionId);
+      if (!pin) throw new Error(`FORMULA_UNAVAILABLE: Missing pinned version for ${path}.`);
+      const root = pin.versions.find(v => v.id === pin.rootVersionId);
+      if (!root) throw new Error(`FORMULA_INTEGRITY: Invalid pin for ${path}.`);
+      const inputs = Object.fromEntries(Object.entries(execution.inputs).map(([key, binding]) => {
+        if (binding.kind === 'constant') return [key, binding.value];
+        const ref = binding.ref.split('.');
+        const value = ref[0] === 'fields' ? calcResult.fields[ref[1]]
+          : ref[0] === 'row' ? values[ref[1]]
+          : Object.hasOwn(values, binding.ref) ? values[binding.ref] : calcResult.fields[binding.ref];
+        return [key, value ?? null];
+      }));
+      formulaProvenance.push({ path, formulaVersionId: root.id, engineVersion: root.engineVersion,
+        contentHash: root.contentHash, inputValues: inputs, result: values[field.key] });
+    };
+    for (const field of this.collectAllFields(schema)) capture(field, calcResult.fields, `fields.${field.key}`);
+    for (const tab of schema.tabs) if (tab.type === 'details') {
+      for (const [index, row] of (calcResult.details[tab.key] ?? []).entries()) {
+        for (const column of tab.configuration.columns) capture(column, row.values, `details.${tab.key}.${index}.${column.key}`);
       }
     }
 
@@ -409,6 +463,7 @@ export class SubmissionService {
       sanitizedFields,
       detailRows,
       sanitizedNotes,
+      formulaProvenance,
     };
   }
 
@@ -454,7 +509,8 @@ export class SubmissionService {
       }
     }
 
-    const { sanitizedFields, detailRows, sanitizedNotes } =
+    await this.verifyFormulaPins(form.organization_id, schema);
+    const { sanitizedFields, detailRows, sanitizedNotes, formulaProvenance } =
       this.prepareAndValidateSubmission(schema, payload);
 
     const referenceNumber = this.generateReferenceNumber(schema);
@@ -479,6 +535,7 @@ export class SubmissionService {
       fields: sanitizedFields,
       notes: sanitizedNotes,
       documents: [],
+      ...(formulaProvenance.length ? { formulaProvenance } : {}),
     };
     const workflowStart =
       workflowPlan?.triggered && workflowPlan.firstStage
@@ -576,7 +633,8 @@ export class SubmissionService {
       );
     }
 
-    const { sanitizedFields, detailRows, sanitizedNotes } =
+    await this.verifyFormulaPins(params.organizationId, schema);
+    const { sanitizedFields, detailRows, sanitizedNotes, formulaProvenance } =
       this.prepareAndValidateSubmission(schema, params.payload);
 
     const referenceNumber = this.generateReferenceNumber(schema);
@@ -596,6 +654,7 @@ export class SubmissionService {
       fields: sanitizedFields,
       notes: sanitizedNotes,
       documents: [],
+      ...(formulaProvenance.length ? { formulaProvenance } : {}),
     };
 
     const workflowStart =
@@ -705,7 +764,8 @@ export class SubmissionService {
     }
 
     const schema = formVersion.schema_jsonb;
-    const { sanitizedFields, detailRows, sanitizedNotes } =
+    await this.verifyFormulaPins(params.organizationId, schema);
+    const { sanitizedFields, detailRows, sanitizedNotes, formulaProvenance } =
       this.prepareAndValidateSubmission(schema, params.payload);
 
     const workflowPlan = planWorkflowStart({
@@ -727,6 +787,10 @@ export class SubmissionService {
       fields: sanitizedFields,
       notes: sanitizedNotes,
       documents: existingDocs,
+      ...(formulaProvenance.length ? { formulaProvenance } : {}),
+      ...(formulaProvenance.length && submission.data_jsonb?.formulaProvenance
+        ? { previousFormulaProvenance: [...(Array.isArray(submission.data_jsonb.previousFormulaProvenance) ? submission.data_jsonb.previousFormulaProvenance : []), submission.data_jsonb.formulaProvenance].slice(-10) }
+        : {}),
     };
 
     const workflowStart =

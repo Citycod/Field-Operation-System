@@ -1,3 +1,6 @@
+import type { PayrollCompensationRow, PayrollPeriodRow, PayrollResultRow, PayrollStatutoryInputRow, PayrollStatutoryRuleRow, PayrollTable } from './payroll';
+import type { FormulaAccessRow, FormulaDefinitionRow, FormulaTable, FormulaVersionRow } from './reusable-formula';
+
 export type Json =
   | string
   | number
@@ -14,6 +17,14 @@ export type Database = {
   }
   public: {
     Tables: {
+      formula_definitions: FormulaTable<FormulaDefinitionRow>
+      formula_versions: FormulaTable<FormulaVersionRow>
+      formula_access: FormulaTable<FormulaAccessRow>
+      payroll_compensation_versions: PayrollTable<PayrollCompensationRow>
+      payroll_periods: PayrollTable<PayrollPeriodRow>
+      payroll_results: PayrollTable<PayrollResultRow>
+      payroll_statutory_rule_versions: PayrollTable<PayrollStatutoryRuleRow>
+      payroll_statutory_inputs: PayrollTable<PayrollStatutoryInputRow>
       data_source_fields: {
         Row: {
           config_jsonb: Json
@@ -606,6 +617,26 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      create_formula_with_draft: {
+        Args: { p_organization_id: string; p_actor_id: string; p_formula_id: string; p_version_id: string; p_name: string; p_description: string; p_snapshot: Json }
+        Returns: Json
+      }
+      revoke_formula_role_access: {
+        Args: { p_organization_id: string; p_formula_id: string; p_role: string; p_actor_id: string }
+        Returns: undefined
+      }
+      payroll_foundation_write: {
+        Args: { p_action: string; p_organization_id: string; p_actor_id: string; p_payload: Json }
+        Returns: Json
+      }
+      payroll_phase2_write: {
+        Args: { p_action: string; p_organization_id: string; p_actor_id: string; p_payload: Json }
+        Returns: Json
+      }
+      payroll_phase3_write: {
+        Args: { p_action: string; p_organization_id: string; p_actor_id: string; p_payload: Json }
+        Returns: Json
+      }
       accept_organization_invitation: {
         Args: {
           p_token_hash: string

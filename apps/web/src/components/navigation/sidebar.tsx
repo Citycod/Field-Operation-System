@@ -69,6 +69,7 @@ const NAV_ITEMS: NavSection[] = [
         icon: Database,
       },
       { label: "Approvals Workflow", href: "/approvals", icon: CheckSquare },
+      { label: "Payroll", href: "/payroll", icon: FileSpreadsheet },
     ],
   },
   {

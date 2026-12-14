@@ -79,7 +79,7 @@ export function sortCalculatedFieldsTopologically(
     for (const opRef of operands) {
       // Check if operand is another calculated field
       const depField = calcByKey.get(opRef);
-      if (depField && depField.key !== key) {
+      if (depField) {
         visit(depField, [...path, key]);
       }
     }
@@ -124,6 +124,11 @@ export function evaluateCalculations(
   if (calculatedFields.length === 0) {
     return result;
   }
+  if (calculatedFields.some(field => field.calculationConfig.execution !== undefined)) {
+    for (const field of calculatedFields) { result.values[field.key] = null; result.values[field.id] = null; }
+    result.errors.push('Versioned calculations require evaluateSchemaCalculations and an explicit schema scope.');
+    return result;
+  }
 
   const fieldKeyToField = new Map<string, FieldDefinition>();
   const fieldIdToField = new Map<string, FieldDefinition>();
@@ -140,6 +145,8 @@ export function evaluateCalculations(
 
   if (cycles.length > 0) {
     result.errors.push(...cycles);
+    for (const field of calculatedFields) { result.values[field.key] = null; result.values[field.id] = null; }
+    return result;
   }
 
   // Work with a mutable copy of values including newly computed calculated fields

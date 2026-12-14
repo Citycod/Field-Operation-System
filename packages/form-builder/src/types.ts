@@ -63,6 +63,7 @@ export type BuilderModuleTab =
 
 export interface FormBuilderProps {
   initialSchema: FormSchemaV1;
+  organizationId?: string | null;
   onChange?: (schema: FormSchemaV1) => void;
   onSave?: (schema: FormSchemaV1) => unknown | Promise<unknown>;
   onPublish?: (

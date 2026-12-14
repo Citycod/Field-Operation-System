@@ -1,4 +1,6 @@
 import type { FormSubmissionEntity } from './submission-repository';
+import type { PayrollPeriodRow, PayrollStatutoryRuleRow } from '@field/types';
+import type { WorkflowDefinition } from '@field/form-engine';
 
 export type ApprovalInstanceStatus =
   | 'active'
@@ -31,6 +33,13 @@ export interface ApprovalInstanceEntity {
   started_at: string;
   completed_at: string | null;
   created_at: string;
+  subject_type?: 'form_submission' | 'payroll_period' | 'payroll_statutory_rule_version';
+  subject_id?: string;
+  payroll_period_id?: string | null;
+  payroll_statutory_rule_version_id?: string | null;
+  requested_by?: string | null;
+  prevent_self_approval?: boolean;
+  workflow_snapshot?: WorkflowDefinition | null;
 }
 
 export interface ApprovalStageInstanceEntity {
@@ -83,10 +92,21 @@ export interface PendingApprovalTask {
   formKey: string;
 }
 
+export interface PayrollPendingApprovalTask {
+  subjectType: 'payroll_period' | 'payroll_statutory_rule_version';
+  stage: ApprovalStageInstanceEntity;
+  instance: ApprovalInstanceEntity;
+  payrollPeriod?: PayrollPeriodRow;
+  statutoryRule?: PayrollStatutoryRuleRow;
+}
+export type ApprovalTask = PendingApprovalTask | PayrollPendingApprovalTask;
+
 export interface ApprovalStageContext {
   stage: ApprovalStageInstanceEntity;
   instance: ApprovalInstanceEntity;
-  submission: FormSubmissionEntity;
+  submission?: FormSubmissionEntity;
+  payrollPeriod?: PayrollPeriodRow;
+  statutoryRule?: PayrollStatutoryRuleRow;
 }
 
 export interface DecideApprovalStageParams {
@@ -136,6 +156,23 @@ export interface ApprovalRepository {
     stage: ApprovalStageInstanceEntity;
   }>;
 
+  createPayrollApprovalInstanceWithInitialStage?(params: {
+    organizationId: string;
+    subjectType: 'payroll_period' | 'payroll_statutory_rule_version';
+    subjectId: string;
+    actorUserId: string;
+    workflow: WorkflowDefinition;
+    cycleNumber: number;
+    expectedRevision?: number;
+    firstStage: {
+      stepId: string;
+      stageName: string;
+      assigneeIndex: number;
+      assignedApproverId: string | null;
+      assignedRoleKey: string | null;
+    };
+  }): Promise<{ instanceId: string; stageInstanceId: string; subject: PayrollPeriodRow | PayrollStatutoryRuleRow }>;
+
   getSubmissionApprovalHistory(
     submissionId: string,
     organizationId: string,
@@ -152,6 +189,12 @@ export interface ApprovalRepository {
     roleKey: string;
   }): Promise<PendingApprovalTask[]>;
 
+  listPendingPayrollTasksForUser?(params: {
+    organizationId: string;
+    userId: string;
+    roleKey: string;
+  }): Promise<PayrollPendingApprovalTask[]>;
+
   hasAssignedStageForSubmission(params: {
     submissionId: string;
     organizationId: string;
@@ -162,4 +205,6 @@ export interface ApprovalRepository {
   decideApprovalStage(
     params: DecideApprovalStageParams,
   ): Promise<DecideApprovalStageResult>;
+
+  decidePayrollApprovalStage?(params: DecideApprovalStageParams): Promise<DecideApprovalStageResult>;
 }

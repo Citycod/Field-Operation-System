@@ -1,3 +1,4 @@
+import type { CalculationExecution } from './calculation-contracts';
 export type FieldType =
   | 'text'
   | 'textarea'
@@ -72,6 +73,7 @@ export type CalculationOperation =
   | 'custom';
 
 export interface CalculationConfig {
+  execution?: CalculationExecution;
   /** Predefined operation or 'custom' for mathematical formula expressions */
   operation: CalculationOperation;
   /** Operand field keys when using predefined operations */

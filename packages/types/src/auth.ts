@@ -19,6 +19,12 @@ export interface AuthState {
 }
 
 export type PermissionKey =
+  | 'formulas.author'
+  | 'formulas.publish'
+  | 'formulas.manage_access'
+  | 'formulas.use'
+  | 'payroll.read'
+  | 'payroll.manage'
   | 'forms.read'
   | 'forms.create'
   | 'forms.edit'

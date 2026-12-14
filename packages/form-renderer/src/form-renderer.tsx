@@ -8,8 +8,6 @@ import React, {
 } from "react";
 import { Button } from "@field/ui";
 import {
-  evaluateRules,
-  evaluateCalculations,
   type FieldDefinition,
   type FormSchemaV1,
   type FormSectionDefinition,
@@ -27,6 +25,7 @@ import {
 } from "./model";
 import { FieldControl } from "./fields";
 import { DetailsTab, NotesTab, DocumentsTab } from "./tabs";
+import { evaluateRendererCalculations } from './calculation-state';
 
 export function FormRenderer(props: FormRendererProps) {
   const inspected = useMemo(() => inspectSchema(props.schema), [props.schema]);
@@ -62,10 +61,14 @@ function ValidForm({
     () => props.initialValue ?? defaults,
   );
   const supplied = props.value ?? local;
+  const rawFields = useMemo(
+    () => ({ ...defaults.fields, ...supplied.fields }),
+    [defaults.fields, supplied.fields],
+  );
   const rawValue: RendererValue = {
     ...defaults,
     ...supplied,
-    fields: { ...defaults.fields, ...supplied.fields },
+    fields: rawFields,
   };
 
   const allSchemaFields = useMemo(
@@ -77,68 +80,18 @@ function ValidForm({
     ],
     [schema],
   );
+  const decimalInputs = allSchemaFields.some(field => field.type === 'calculated' && !!field.calculationConfig.execution);
 
-  // 1. Evaluate calculations in topological order
-  const calcResult = useMemo(
-    () => {
-      const detailsRowValues: Record<string, Array<Record<string, unknown>>> = {};
-      if (rawValue.details) {
-        for (const [tabKey, rows] of Object.entries(rawValue.details)) {
-          if (Array.isArray(rows)) {
-            detailsRowValues[tabKey] = rows.map((r) => r.values);
-          }
-        }
-      }
-      return evaluateCalculations(
-        allSchemaFields,
-        rawValue.fields,
-        detailsRowValues,
-      );
-    },
-    [allSchemaFields, rawValue.fields, rawValue.details],
+  // Settle input-changing rules and the shared calculation graph as one state.
+  const { calculations: calcResult, ruleEffects } = useMemo(
+    () => evaluateRendererCalculations(schema, rawValue, allSchemaFields),
+    [schema, rawValue.fields, rawValue.details, allSchemaFields],
   );
-
-  const valueWithCalc: RendererValue = useMemo(() => {
-    if (Object.keys(calcResult.values).length === 0) return rawValue;
-    const merged = { ...rawValue.fields };
-    for (const [k, v] of Object.entries(calcResult.values)) {
-      if (v !== null && v !== undefined) {
-        merged[k] = v;
-      }
-    }
-    return { ...rawValue, fields: merged };
-  }, [rawValue, calcResult.values]);
-
-  // 2. Evaluate declarative rules
-  const ruleEffects = useMemo(
-    () =>
-      evaluateRules(
-        schema.rules,
-        valueWithCalc.fields,
-        allSchemaFields,
-      ),
-    [schema.rules, valueWithCalc.fields, allSchemaFields],
-  );
-
-  // 3. Apply setValue actions
-  const value: RendererValue = useMemo(() => {
-    let hasOverride = false;
-    const finalFields = { ...valueWithCalc.fields };
-    for (const f of allSchemaFields) {
-      const effect =
-        ruleEffects.fieldStates[f.id] || ruleEffects.fieldStates[f.key];
-      if (
-        effect?.setValue !== undefined &&
-        finalFields[f.key] !== effect.setValue
-      ) {
-        finalFields[f.key] = effect.setValue as import("./types").FieldValue;
-        hasOverride = true;
-      }
-    }
-    return hasOverride
-      ? { ...valueWithCalc, fields: finalFields }
-      : valueWithCalc;
-  }, [valueWithCalc, allSchemaFields, ruleEffects.fieldStates]);
+  const value: RendererValue = {
+    ...rawValue,
+    fields: calcResult.fields as RendererValue['fields'],
+    details: calcResult.details as RendererValue['details'],
+  };
 
   const tabs = ordered(schema.tabs);
   const [active, setActive] = useState(tabs[0]?.id);
@@ -190,6 +143,7 @@ function ValidForm({
 
           return (
             <FieldControl
+              decimalInputs={decimalInputs}
               key={field.id}
               field={{
                 ...field,
@@ -255,6 +209,7 @@ function ValidForm({
           value,
           lookupOptionsRef.current,
         );
+        nextErrors.push(...calcResult.errors.map(issue => ({ path: issue.path, label: 'Calculation', message: issue.message })));
         setErrors(nextErrors);
         setChecked(true);
         if (nextErrors.length) {
@@ -292,6 +247,12 @@ function ValidForm({
         <p className="fr-notice">
           Preview only. Entries, notes and selected files are not saved.
         </p>
+      )}
+      {calcResult.errors.length > 0 && (
+        <div role="alert" className="fr-error-summary">
+          <strong>Calculations must be corrected before submitting.</strong>
+          <ul>{calcResult.errors.map((issue, i) => <li key={i}>{issue.path}: {issue.message}</li>)}</ul>
+        </div>
       )}
       {!!errors.length && (
         <div
@@ -394,6 +355,7 @@ function ValidForm({
             ))}
           {t.type === "details" && (
             <DetailsTab
+              decimalInputs={decimalInputs}
               tab={t}
               value={value}
               mode={mode}

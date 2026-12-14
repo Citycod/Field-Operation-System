@@ -5,6 +5,7 @@ import { MembershipRepository } from '../../repositories/membership-repository';
 import type { AuditLogWriter } from '../../repositories/audit-log-repository';
 import { OrganizationMembership, PlatformRole, RecordAuditEventInput } from '@field/types';
 import { MINIMAL_VALID_SCHEMA, createDefaultFlowWorkflow, type FormSchemaV1 } from '@field/form-engine';
+import type { FormulaLibraryService } from '../formula-library-service';
 
 class MockMembershipRepository implements MembershipRepository {
   private activeMemberships = new Map<
@@ -424,6 +425,30 @@ describe('FormService', () => {
     await expect(formService.publishForm({ userId: userA, organizationId: orgA, formId: form.id, versionId: version.id })).rejects.toThrow('Cannot publish');
     expect(publish).not.toHaveBeenCalled();
     expect(formRepo.versions.get(version.id)?.status).toBe('draft');
+  });
+
+  it('replaces draft-supplied formula pins with tenant-verified library pins before publishing', async () => {
+    const created = await formService.createForm({ userId: userA, organizationId: orgA, key: 'pinned_formula', title: 'Pinned formula' });
+    const schema = structuredClone(created.version.schema_jsonb);
+    const policy = { id: 'approved-sample', scale: 2, significantDigits: 40, rounding: 'half-even' as const, roundingStage: 'result' as const };
+    schema.header.sections.push({ id: 'main', key: 'main', title: 'Main', order: 0, fields: [
+      { id: 'amount', key: 'amount', label: 'Amount', type: 'currency', order: 0 },
+      { id: 'result', key: 'result', label: 'Result', type: 'calculated', order: 1, calculationConfig: { operation: 'custom', execution: {
+        version: 2, language: 'reusable', formulaVersionId: 'version-1', inputs: { amount: { kind: 'reference', ref: 'fields.amount' } }, policy,
+      } } },
+    ] });
+    schema.formulaPins = [{ rootVersionId: 'version-1', versions: [] }];
+    await formService.saveDraft({ userId: userA, organizationId: orgA, formId: created.form.id, versionId: created.version.id, schema });
+    const pin = { rootVersionId: 'version-1', versions: [{ id: 'version-1', formulaId: 'formula-1', version: 1,
+      engineVersion: 'expression-v2' as const, expression: 'amount * 2', parameters: [{ key: 'amount', type: 'decimal' as const, required: true }],
+      output: { type: 'decimal' as const, policy, roundingScope: 'form-result' as const }, dependencies: [], contentHash: 'verified' }] };
+    const pinForForm = vi.fn().mockResolvedValue(pin);
+    const library = { pinForForm } as unknown as FormulaLibraryService;
+    const guarded = new FormService(formRepo, membershipRepo, undefined, undefined, library);
+    await guarded.publishForm({ userId: userA, organizationId: orgA, formId: created.form.id, versionId: created.version.id });
+    expect(pinForForm).toHaveBeenCalledWith(userA, orgA, 'version-1');
+    expect(formRepo.versions.get(created.version.id)?.schema_jsonb.formulaPins).toEqual([pin]);
+    expect(formRepo.versions.get(created.version.id)?.status).toBe('published');
   });
 
   it('publishes a form draft with an optional change note and updates status', async () => {

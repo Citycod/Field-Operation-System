@@ -61,6 +61,7 @@ import { WorkflowEditor } from "./workflow-editor";
 import { PublishedPreviewModal } from "./published-preview-modal";
 import { ShareFormDialog } from "./share-form-dialog";
 import { VisualCalculationBuilder } from "./calculation-builder";
+import { renameCalculationReference } from './calculation-authoring';
 import { PublishReadinessPanel } from "./publish-readiness-panel";
 import { analyzeFormReadiness, type ActionableDiagnostic } from "./validation-diagnostics";
 
@@ -163,6 +164,7 @@ function Toggle({
 
 export function FormBuilder({
   initialSchema,
+  organizationId,
   onChange,
   onSave,
   onPublish,
@@ -599,6 +601,7 @@ export function FormBuilder({
         return f;
       }
       const cfg = f.calculationConfig;
+      if (cfg.execution) return { ...f, calculationConfig: renameCalculationReference(cfg, fromKey, toKey) };
       const newFormula = cfg.formula
         ? refactorFormulaIdentifier(cfg.formula, fromKey, toKey)
         : cfg.formula;
@@ -650,6 +653,7 @@ export function FormBuilder({
 
   const mutateField = (
     changes: Partial<FieldDefinition & DetailsColumnDefinition>,
+    pin?: import('@field/form-engine').FormulaPinSet,
   ) => {
     if (selection.kind !== "field") return;
     let oldKey: string | null = null;
@@ -706,6 +710,9 @@ export function FormBuilder({
     if (oldKey && newKey && oldKey !== newKey) {
       nextSchema = cascadeFormulaKeyRename(nextSchema, oldKey, newKey);
     }
+    if (pin) nextSchema = { ...nextSchema, formulaPins: [
+      ...(nextSchema.formulaPins ?? []).filter(existing => existing.rootVersionId !== pin.rootVersionId), pin,
+    ] };
     update(nextSchema);
   };
 
@@ -978,6 +985,7 @@ export function FormBuilder({
     const targetSchema = normalizeDraftKeysBeforeSave(schema);
     rememberOverlayTrigger();
     const result = validatePublishableSchema(targetSchema, {
+      verifiedFormulaPins: true,
       dataSources: dataSources?.map((ds) => ({
         id: ds.id,
         key: ds.key,
@@ -1713,6 +1721,9 @@ export function FormBuilder({
                   )}
                   {selection.kind === "field" && selectedField && (
                     <FieldProperties
+                      calculationSchema={schema}
+                      organizationId={organizationId}
+                      key={selectedField.id}
                       field={selectedField}
                       details={selection.area === "details"}
                       dataSources={dataSources}
@@ -1721,6 +1732,7 @@ export function FormBuilder({
                       allFieldKeys={allFieldKeys}
                       isLocked={isFormLocked}
                       onChange={mutateField}
+                      onReusableChange={(changes, pin) => mutateField(changes, pin)}
                       onMove={reorderField}
                       onRemove={removeField}
                       onCreateMissingField={handleCreateMissingField}
@@ -3041,6 +3053,8 @@ function DropdownOptionsEditor({
 }
 
 function FieldProperties({
+  calculationSchema,
+  organizationId,
   field,
   details,
   dataSources,
@@ -3049,10 +3063,13 @@ function FieldProperties({
   allFieldKeys = [],
   isLocked = false,
   onChange,
+  onReusableChange,
   onMove,
   onRemove,
   onCreateMissingField,
 }: {
+  calculationSchema: FormSchemaV1;
+  organizationId?: string | null;
   field: FieldDefinition | DetailsColumnDefinition;
   details: boolean;
   dataSources?: readonly BuilderDataSourceOption[];
@@ -3063,6 +3080,7 @@ function FieldProperties({
   onChange: (
     changes: Partial<FieldDefinition & DetailsColumnDefinition>,
   ) => void;
+  onReusableChange?: (changes: Partial<FieldDefinition & DetailsColumnDefinition>, pin: import('@field/form-engine').FormulaPinSet) => void;
   onMove: (direction: -1 | 1) => void;
   onRemove: () => void;
   onCreateMissingField?: (suggestedKey: string, suggestedLabel: string) => void;
@@ -3712,10 +3730,14 @@ function FieldProperties({
       )}
       {field.type === "calculated" && (
         <VisualCalculationBuilder
+          key={field.id}
+          schema={calculationSchema}
+          organizationId={organizationId}
           field={field}
           availableFields={availableFields}
           gridColumns={gridColumns}
           onChange={onChange}
+          onReusableChange={onReusableChange}
           onCreateMissingField={onCreateMissingField}
         />
       )}

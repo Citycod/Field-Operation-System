@@ -12,13 +12,23 @@ import {
   DecideApprovalStageResult,
   PendingApprovalTask,
   SubmissionApprovalHistory,
+  PayrollPendingApprovalTask,
 } from '../approval-repository';
+import type { PayrollPeriodRow, PayrollStatutoryRuleRow } from '@field/types';
+import type { WorkflowDefinition } from '@field/form-engine';
 
 export class SupabaseApprovalRepository implements ApprovalRepository {
-  constructor(private readonly injectedClient?: SupabaseClient<Database>) {}
+  constructor(
+    private readonly injectedClient?: SupabaseClient<Database>,
+    private readonly injectedPayrollWriteClient?: SupabaseClient<Database>,
+  ) {}
 
   private client(): SupabaseClient<Database> {
     return this.injectedClient ?? createClient();
+  }
+
+  private payrollWriteClient(): SupabaseClient<Database> {
+    return this.injectedPayrollWriteClient ?? this.client();
   }
 
   async createApprovalInstanceWithInitialStage(params: {
@@ -92,6 +102,34 @@ export class SupabaseApprovalRepository implements ApprovalRepository {
       instance: instanceData as ApprovalInstanceEntity,
       stage: stageData as ApprovalStageInstanceEntity,
     };
+  }
+
+  async createPayrollApprovalInstanceWithInitialStage(params: {
+    organizationId: string;
+    subjectType: 'payroll_period' | 'payroll_statutory_rule_version';
+    subjectId: string;
+    actorUserId: string;
+    workflow: WorkflowDefinition;
+    cycleNumber: number;
+    expectedRevision?: number;
+    firstStage: { stepId: string; stageName: string; assigneeIndex: number; assignedApproverId: string | null; assignedRoleKey: string | null };
+  }) {
+    const action = params.subjectType === 'payroll_period' ? 'submit_period_for_approval' : 'submit_rule_for_approval';
+    const payload = params.subjectType === 'payroll_period'
+      ? { period_id: params.subjectId, expected_revision: params.expectedRevision, workflow_snapshot: params.workflow, first_stage: {
+          step_id: params.firstStage.stepId, stage_name: params.firstStage.stageName, assignee_index: params.firstStage.assigneeIndex,
+          assigned_approver_id: params.firstStage.assignedApproverId, assigned_role_key: params.firstStage.assignedRoleKey,
+        } }
+      : { rule_id: params.subjectId, workflow_snapshot: params.workflow, first_stage: {
+          step_id: params.firstStage.stepId, stage_name: params.firstStage.stageName, assignee_index: params.firstStage.assigneeIndex,
+          assigned_approver_id: params.firstStage.assignedApproverId, assigned_role_key: params.firstStage.assignedRoleKey,
+        } };
+    const { data, error } = await (this.payrollWriteClient() as any).rpc('payroll_phase2_write', {
+      p_action: action, p_organization_id: params.organizationId, p_actor_id: params.actorUserId, p_payload: payload,
+    });
+    if (error || !data) throw new Error(error?.message || 'Failed to submit payroll approval.');
+    const subject = params.subjectType === 'payroll_period' ? data.period as PayrollPeriodRow : data.rule as PayrollStatutoryRuleRow;
+    return { instanceId: data.approval_instance_id as string, stageInstanceId: data.stage_instance_id as string, subject };
   }
 
   async getSubmissionApprovalHistory(
@@ -186,6 +224,21 @@ export class SupabaseApprovalRepository implements ApprovalRepository {
 
     const instance = instData as ApprovalInstanceEntity;
 
+    if (instance.subject_type === 'payroll_period') {
+      const { data: period, error } = await (supabase as any).from('payroll_periods').select('*')
+        .eq('id', instance.payroll_period_id).eq('organization_id', organizationId).maybeSingle();
+      if (error) throw new Error(`Failed to load payroll period for approval: ${error.message}`);
+      if (!period) return null;
+      return { stage, instance, payrollPeriod: period as PayrollPeriodRow };
+    }
+    if (instance.subject_type === 'payroll_statutory_rule_version') {
+      const { data: rule, error } = await (supabase as any).from('payroll_statutory_rule_versions').select('*')
+        .eq('id', instance.payroll_statutory_rule_version_id).eq('organization_id', organizationId).maybeSingle();
+      if (error) throw new Error(`Failed to load statutory rule for approval: ${error.message}`);
+      if (!rule) return null;
+      return { stage, instance, statutoryRule: rule as PayrollStatutoryRuleRow };
+    }
+
     const { data: subData, error: subErr } = await (supabase as any)
       .from('form_submissions')
       .select('*')
@@ -253,7 +306,8 @@ export class SupabaseApprovalRepository implements ApprovalRepository {
       instanceMap.set(inst.id, inst);
     }
 
-    const submissionIds = Array.from(new Set(Array.from(instanceMap.values()).map((i) => i.submission_id)));
+    const formInstances = Array.from(instanceMap.values()).filter((i) => !i.subject_type || i.subject_type === 'form_submission');
+    const submissionIds = Array.from(new Set(formInstances.map((i) => i.submission_id)));
     if (submissionIds.length === 0) return [];
 
     const { data: submissions, error: subErr } = await (supabase as any)
@@ -292,7 +346,7 @@ export class SupabaseApprovalRepository implements ApprovalRepository {
     const tasks: PendingApprovalTask[] = [];
     for (const stage of stageList) {
       const instance = instanceMap.get(stage.approval_instance_id);
-      if (!instance) continue;
+      if (!instance || (instance.subject_type && instance.subject_type !== 'form_submission')) continue;
       const submission = subMap.get(instance.submission_id);
       if (!submission) continue;
       const formMeta = formMap.get(submission.form_id);
@@ -306,6 +360,37 @@ export class SupabaseApprovalRepository implements ApprovalRepository {
       });
     }
 
+    return tasks;
+  }
+
+  async listPendingPayrollTasksForUser(params: { organizationId: string; userId: string; roleKey: string }): Promise<PayrollPendingApprovalTask[]> {
+    if (!['business_admin','super_admin'].includes(params.roleKey)) return [];
+    const supabase = this.client();
+    const safeUserId = params.userId.replace(/[^a-zA-Z0-9_-]/g, '');
+    const assigneeFilter = `assigned_approver_id.eq.${safeUserId},and(assigned_approver_id.is.null,assigned_role_key.eq.${params.roleKey})`;
+    const { data: stages, error: stageError } = await (supabase as any).from('approval_stage_instances').select('*')
+      .eq('organization_id',params.organizationId).eq('status','active').or(assigneeFilter).order('created_at',{ascending:false}).limit(100);
+    if (stageError) throw new Error(`Failed to load payroll approval stages: ${stageError.message}`);
+    const stageList=(stages as ApprovalStageInstanceEntity[])??[]; if(!stageList.length)return [];
+    const ids=[...new Set(stageList.map(s=>s.approval_instance_id))];
+    const {data: instances,error: instanceError}=await (supabase as any).from('approval_instances').select('*')
+      .eq('organization_id',params.organizationId).eq('status','active').in('id',ids);
+    if(instanceError)throw new Error(`Failed to load payroll approval instances: ${instanceError.message}`);
+    const map=new Map(((instances as ApprovalInstanceEntity[])??[]).filter(i=>i.subject_type==='payroll_period'||i.subject_type==='payroll_statutory_rule_version').map(i=>[i.id,i]));
+    const periodIds=[...new Set([...map.values()].flatMap(i=>i.payroll_period_id?[i.payroll_period_id]:[]))];
+    const ruleIds=[...new Set([...map.values()].flatMap(i=>i.payroll_statutory_rule_version_id?[i.payroll_statutory_rule_version_id]:[]))];
+    const [periodResponse,ruleResponse]=await Promise.all([
+      periodIds.length?(supabase as any).from('payroll_periods').select('*').eq('organization_id',params.organizationId).in('id',periodIds):Promise.resolve({data:[],error:null}),
+      ruleIds.length?(supabase as any).from('payroll_statutory_rule_versions').select('*').eq('organization_id',params.organizationId).in('id',ruleIds):Promise.resolve({data:[],error:null}),
+    ]);
+    if(periodResponse.error||ruleResponse.error)throw new Error('Failed to load payroll review subjects.');
+    const periodMap=new Map(((periodResponse.data as PayrollPeriodRow[])??[]).map(p=>[p.id,p]));
+    const ruleMap=new Map(((ruleResponse.data as PayrollStatutoryRuleRow[])??[]).map(r=>[r.id,r]));
+    const tasks: PayrollPendingApprovalTask[]=[];
+    for(const stage of stageList){const instance=map.get(stage.approval_instance_id);if(!instance)continue;
+      if(instance.subject_type==='payroll_period'){const period=periodMap.get(instance.payroll_period_id!);if(period)tasks.push({subjectType:'payroll_period',stage,instance,payrollPeriod:period});}
+      else {const statutoryRule=ruleMap.get(instance.payroll_statutory_rule_version_id!);if(statutoryRule)tasks.push({subjectType:'payroll_statutory_rule_version',stage,instance,statutoryRule});}
+    }
     return tasks;
   }
 
@@ -369,5 +454,18 @@ export class SupabaseApprovalRepository implements ApprovalRepository {
       instanceStatus: row.instance_status,
       nextStageInstanceId: row.next_stage_instance_id,
     };
+  }
+
+  async decidePayrollApprovalStage(params: DecideApprovalStageParams): Promise<DecideApprovalStageResult> {
+    const supabase=this.client();
+    const {data,error}=await (supabase as any).rpc('decide_approval_stage_for_payroll',{
+      p_organization_id:params.organizationId,p_stage_instance_id:params.stageInstanceId,p_decision:params.decision,p_comment:params.comment??null,
+      p_next_step_id:params.nextStage?.stepId??null,p_next_stage_name:params.nextStage?.stageName??null,
+      p_next_assignee_index:params.nextStage?.assigneeIndex??0,p_next_assigned_approver_id:params.nextStage?.assignedApproverId??null,
+      p_next_assigned_role_key:params.nextStage?.assignedRoleKey??null,
+    });
+    if(error||!data)throw new Error(error?.message||'Failed to process payroll approval decision.');
+    return {decisionId:data.decision_id,stageInstanceId:data.stage_instance_id,approvalInstanceId:data.approval_instance_id,
+      submissionId:'',submissionStatus:data.status,instanceStatus:data.instance_status,nextStageInstanceId:data.next_stage_instance_id};
   }
 }

@@ -7,6 +7,8 @@ import { ValidationResult } from './types';
 import { validateRulesSemantic, validateCalculationsSemantic } from './rules-validator';
 import { validateListViewSemantic } from './list-view-validator';
 import { validateWorkflowSemantic } from './workflow-validator';
+import { validateSchemaCalculationGraph } from '../rules/schema-calculations';
+import { validateReusableBindings } from '../rules/reusable-formulas';
 
 export interface PublishDataSourceSnapshot {
   id?: string;
@@ -18,6 +20,8 @@ export interface PublishDataSourceSnapshot {
 export interface PublishValidationContext {
   dataSources?: readonly PublishDataSourceSnapshot[];
   activeMemberUserIds?: Set<string>;
+  /** Set only by the server after resolving every pin against the tenant library. */
+  verifiedFormulaPins?: boolean;
 }
 
 export function validatePublishableSchema(
@@ -72,6 +76,20 @@ export function validatePublishableSchema(
   for (const field of fields) {
     if (field.type !== 'calculated' || !field.calculationConfig) continue;
     const config = field.calculationConfig;
+    if (config.execution?.language === 'reusable') {
+      const reusable = config.execution;
+      const path = `field[${field.id}].calculationConfig.execution`;
+      if (!context?.verifiedFormulaPins) {
+        fail(path, 'REUSABLE_FORMULA_UNVERIFIED', 'A reusable formula needs a published, tenant-authorized library version before this form can be published.');
+      } else {
+        const pin = s.formulaPins?.find(pin => pin.rootVersionId === reusable.formulaVersionId);
+        if (!pin) fail(path, 'REUSABLE_FORMULA_MISSING_PIN', 'The selected formula version is not pinned.');
+        else try { validateReusableBindings(pin, reusable.inputs); }
+        catch (error) { fail(path, 'REUSABLE_FORMULA_INVALID', error instanceof Error ? error.message : 'Formula binding is invalid.'); }
+      }
+      continue;
+    }
+    if (config.execution) continue;
     const path = `field[${field.id}].calculationConfig`;
     if (!config.source && !config.operands?.length && !config.formula) {
       fail(path, 'INVALID_CALCULATION_CONFIG', 'A calculation needs operands, a formula, or a grid source');
@@ -110,6 +128,7 @@ export function validatePublishableSchema(
       result.errors.push(err);
     }
   }
+  for (const issue of validateSchemaCalculationGraph(s)) fail(issue.path, issue.code === 'CIRCULAR_CALCULATION' ? issue.code : 'INVALID_CALCULATION_CONFIG', issue.message);
   if (s.workflow !== undefined && s.workflow !== null) {
     const wfReport = validateWorkflowSemantic(
       s.workflow,

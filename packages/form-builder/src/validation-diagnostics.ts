@@ -368,6 +368,8 @@ export function analyzeFormReadiness(
   const rawResult = validatePublishableSchema(schema, {
     dataSources: dataSourcesSnapshot,
     activeMemberUserIds,
+    // Local readiness checks the pinned contract; the server verifies tenant access and DB content again.
+    verifiedFormulaPins: true,
   });
 
   const fieldIndex = indexSchemaFields(schema);
@@ -397,6 +399,7 @@ export function analyzeFormReadiness(
   for (const loc of fieldIndex.all) {
     if (loc.field.type !== "calculated" || !loc.field.calculationConfig) continue;
     const cfg = loc.field.calculationConfig;
+    if (cfg.execution) continue; // The engine validates versioned syntax and scoped dependencies.
     if (cfg.operation === "custom" && cfg.formula) {
       const parsed = parseFormula(cfg.formula);
       if (parsed.errors.length > 0 && !seenKeys.has(`calculations:field[${loc.id}].calculationConfig.formula:INVALID_FORMULA_SYNTAX`)) {

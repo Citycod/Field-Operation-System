@@ -3,6 +3,7 @@ import { FormTabUnion } from './tabs';
 import { RuleDefinition } from './rules';
 import { WorkflowDefinition } from './workflow';
 import { ListViewDefinition } from './list-view';
+import type { FormulaPinSet } from './reusable-formulas';
 
 export interface FormMetadata {
   id: string;
@@ -75,4 +76,6 @@ export interface FormSchemaV1 {
   listView: ListViewDefinition;
   permissions: FormPermissionDefinition;
   settings: FormSettings;
+  /** Optional pinned formula closure; absent on existing saved schemas. */
+  formulaPins?: FormulaPinSet[];
 }

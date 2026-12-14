@@ -219,4 +219,23 @@ describe('FormRenderer - Dynamic Rules & Calculations', () => {
     render(<FormRenderer schema={BASE_TEST_SCHEMA} />);
     expect(screen.queryByText(/Rules and calculations are not applied/i)).toBeNull();
   });
+
+  it('preserves decimal strings, clears failed results and blocks preview submission', () => {
+    const schema = structuredClone(BASE_TEST_SCHEMA);
+    const total = schema.header.sections[0].fields.find(field => field.type === 'calculated')!;
+    if (total.type !== 'calculated') throw Error();
+    total.calculationConfig = { operation: 'custom', formula: 'IF(qty > 0, price / qty, 1 / 0)', execution: {
+      version: 2, language: 'expression', policy: { id: 'test', scale: 2, significantDigits: 40, rounding: 'half-even', roundingStage: 'result' },
+    } };
+    const onPreview = vi.fn();
+    render(<FormRenderer schema={schema} mode="preview" initialValue={{ fields: { qty: '1', price: '0.10', total: '999' }, details: {}, notes: {}, documents: {} }} onPreview={onPreview} />);
+    expect((screen.getByLabelText(/Total Cost/i) as HTMLInputElement).value).toBe('0.10');
+    fireEvent.change(screen.getByLabelText(/Quantity/i), { target: { value: '3' } });
+    expect((screen.getByLabelText(/Total Cost/i) as HTMLInputElement).value).toBe('0.03');
+    fireEvent.change(screen.getByLabelText(/Quantity/i), { target: { value: '0' } });
+    expect((screen.getByLabelText(/Total Cost/i) as HTMLInputElement).value).toBe('');
+    fireEvent.submit(screen.getByLabelText(/Quantity/i).closest('form')!);
+    expect(onPreview).not.toHaveBeenCalled();
+    expect(screen.getAllByText(/Division by zero/).length).toBeGreaterThan(0);
+  });
 });

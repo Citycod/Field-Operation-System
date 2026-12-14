@@ -2,14 +2,18 @@
 
 import React, { useMemo, useState } from "react";
 import {
+  evaluateSchemaCalculations,
+  type FormSchemaV1,
   extractFormulaFieldReferences,
-  evaluateFormula,
   parseFormula,
   refactorFormulaIdentifier,
   type CalculationConfig,
   type DetailsColumnDefinition,
   type FieldDefinition,
 } from "@field/form-engine";
+import { AdvancedCalculationEditor } from './advanced-calculation-editor';
+import { ReusableFormulaEditor } from './reusable-formula-editor';
+import { calculationContext } from './calculation-authoring';
 
 export interface CalculationFieldOption {
   key: string;
@@ -19,10 +23,13 @@ export interface CalculationFieldOption {
 }
 
 export interface VisualCalculationBuilderProps {
+  schema?: FormSchemaV1;
+  organizationId?: string | null;
   field: FieldDefinition | DetailsColumnDefinition;
   availableFields?: CalculationFieldOption[];
   gridColumns?: Array<{ tabKey: string; tabLabel: string; colKey: string; colLabel: string; type: string }>;
   onChange: (changes: Partial<FieldDefinition & DetailsColumnDefinition>) => void;
+  onReusableChange?: (changes: Partial<FieldDefinition & DetailsColumnDefinition>, pin: import('@field/form-engine').FormulaPinSet) => void;
   onCreateMissingField?: (suggestedKey: string, suggestedLabel: string) => void;
 }
 
@@ -45,8 +52,36 @@ function humanizeKey(raw: string): string {
     .replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
-export function VisualCalculationBuilder({
+export function VisualCalculationBuilder(props: VisualCalculationBuilderProps) {
+  const config = ('calculationConfig' in props.field ? props.field.calculationConfig : undefined);
+  const [mode, setMode] = useState<'basic' | 'advanced' | 'reusable'>(config?.execution?.language === 'reusable' ? 'reusable' : config?.execution && config.operation === 'custom' ? 'advanced' : 'basic');
+  const context = props.schema ? calculationContext(props.schema, props.field.id) : undefined;
+  const scopedFields = context ? [...context.formFields, ...context.rowFields].map(f => ({ key: f.key, label: f.label, type: f.type })) : props.availableFields;
+  const changeMode = (next: 'basic' | 'advanced' | 'reusable') => {
+    if (next !== 'reusable' && config?.execution?.language === 'reusable') {
+      props.onChange({ calculationConfig: { operation: next === 'basic' ? 'sum' : 'custom', operands: [], formula: next === 'advanced' ? '' : undefined } } as Partial<FieldDefinition & DetailsColumnDefinition>);
+    }
+    setMode(next);
+  };
+  return <div className="fb-calculation-editor">
+    <div className="fb-formula-mode-toggle" role="group" aria-label="Calculation mode">
+      <button type="button" className="fb-formula-mode-btn" aria-pressed={mode === 'basic'} onClick={() => changeMode('basic')}>Basic</button>
+      <button type="button" className="fb-formula-mode-btn" aria-pressed={mode === 'advanced'} onClick={() => changeMode('advanced')}>Advanced</button>
+      <button type="button" className="fb-formula-mode-btn" aria-pressed={mode === 'reusable'} onClick={() => changeMode('reusable')}>Reusable formula</button>
+    </div>
+    <p className="fb-help">{mode === 'advanced' ? 'Conditions, variables and explicit decimal policies.' : 'Choose operations and inputs. Existing saved calculations keep their original arithmetic.'}</p>
+    {mode === 'reusable' && props.schema
+      ? <ReusableFormulaEditor {...props} schema={props.schema} />
+      : (mode === 'advanced' || config?.execution?.language === 'expression') && props.schema
+      ? <AdvancedCalculationEditor {...props} schema={props.schema} basic={mode === 'basic'} />
+      : <LegacyCalculationBuilder {...props} availableFields={scopedFields} gridColumns={props.gridColumns?.filter(c => c.colKey !== props.field.key)} />}
+    <p className="fb-help">JavaScript / TypeScript execution is unavailable until an isolated runtime is configured.</p>
+  </div>;
+}
+
+function LegacyCalculationBuilder({
   field,
+  schema,
   availableFields = [],
   gridColumns = [],
   onChange,
@@ -128,40 +163,19 @@ export function VisualCalculationBuilder({
   }, [formula, referencedFields, fieldLabelMap]);
 
   const liveEvaluation = useMemo(() => {
-    if (mode === "custom") {
-      if (!formula.trim() || !parseResult?.ast) return null;
-      const numericInputs: Record<string, unknown> = {};
-      for (const ref of referencedFields) {
-        numericInputs[ref] = sampleValues[ref] ?? "10";
-      }
-      return evaluateFormula(parseResult.ast, numericInputs, {
-        precision: config.precision,
-      });
-    }
-
-    const operands = config.operands ?? [];
-    if (operands.length === 0) return null;
-    const nums = operands.map((op) => {
-      const parsed = Number(sampleValues[op] ?? "10");
-      return Number.isFinite(parsed) ? parsed : 0;
-    });
-    let value: number | null = null;
-    const op = config.operation || "sum";
-    if (op === "add" || op === "sum") value = nums.reduce((a, b) => a + b, 0);
-    else if (op === "subtract") value = nums.slice(1).reduce((a, b) => a - b, nums[0] ?? 0);
-    else if (op === "multiply") value = nums.reduce((a, b) => a * b, 1);
-    else if (op === "divide") {
-      value = nums.slice(1).reduce((acc, n) => (n === 0 ? NaN : acc / n), nums[0] ?? 0);
-      if (Number.isNaN(value)) return { value: null, error: "Cannot divide by 0" };
-    } else if (op === "min") value = Math.min(...nums);
-    else if (op === "max") value = Math.max(...nums);
-    else if (op === "count") value = operands.length;
-
-    if (value !== null && config.precision !== undefined) {
-      value = Number(value.toFixed(config.precision));
-    }
-    return { value };
-  }, [mode, formula, parseResult, referencedFields, sampleValues, config.precision, config.operands, config.operation]);
+    const testSchema: FormSchemaV1 = schema ?? {
+      schemaVersion: 1, form: { id: 'local-test', key: 'local_test', title: 'Local calculation test', schemaVersion: 1 },
+      header: { sections: [{ id: 'main', key: 'main', title: 'Main', order: 0, fields: [
+        ...availableFields.filter(f => f.key !== field.key).map((f, i) => ({ id: f.key, key: f.key, label: f.label, type: 'number' as const, order: i })), field as FieldDefinition,
+      ] }] }, tabs: [], rules: [], workflow: null, permissions: {}, settings: {}, listView: { columns: [] },
+    };
+    const fields = Object.fromEntries(availableFields.filter(f => f.type !== 'calculated').map(f => [f.key, sampleValues[f.key] ?? '10']));
+    const details = Object.fromEntries(testSchema.tabs.flatMap(t => t.type === 'details' ? [[t.key, [{ id: 'sample-row', values: Object.fromEntries(t.configuration.columns.filter(c => c.type !== 'calculated').map(c => [c.key, sampleValues[c.key] ?? '10'])) }]]] : []));
+    const result = evaluateSchemaCalculations(testSchema, { fields, details });
+    const tab = testSchema.tabs.find(t => t.type === 'details' && t.configuration.columns.some(c => c.id === field.id));
+    const value = tab ? result.details[tab.key]?.[0]?.values[field.key] : result.fields[field.key];
+    return { value: value as string | number | null, error: result.errors.length ? result.errors.map(e => e.message).join('; ') : undefined };
+  }, [schema, availableFields, field, sampleValues]);
 
   const handleModeChange = (newMode: "predefined" | "custom") => {
     setMode(newMode);
@@ -249,7 +263,7 @@ export function VisualCalculationBuilder({
     }
   };
 
-  const testerKeys = mode === "custom" ? referencedFields : (config.operands ?? []);
+  const testerKeys = config.source ? [config.source.split('.')[1]] : mode === "custom" ? referencedFields : (config.operands ?? []);
 
   return (
     <div className="fb-formula-builder">
