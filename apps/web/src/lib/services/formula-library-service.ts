@@ -10,8 +10,9 @@ import type { FormulaAccessRow, FormulaVersionRow } from '@field/types';
 import type { MembershipRepository } from '../repositories/membership-repository';
 import type { FormulaRepository } from '../repositories/formula-repository';
 import { hasPermission } from '../permissions/permissions';
+import { compileCustomCode, executeCustomCode, type CustomCodeLanguage, type CustomCodeOutputType } from './custom-code-service';
 
-export type FormulaDraftContent = Pick<FormulaVersionSnapshot, 'expression' | 'parameters' | 'output' | 'dependencies'>;
+export type FormulaDraftContent = Pick<FormulaVersionSnapshot, 'expression' | 'parameters' | 'output' | 'dependencies'> & { code?: string; codeLanguage?: 'javascript' | 'typescript' };
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -29,20 +30,32 @@ export function hashFormulaSnapshot(snapshot: Omit<FormulaVersionSnapshot, 'cont
 function assertSnapshot(row: FormulaVersionRow): FormulaVersionSnapshot {
   const snapshot = row.snapshot_jsonb as unknown as FormulaVersionSnapshot;
   if (!snapshot || snapshot.id !== row.id || snapshot.formulaId !== row.formula_id ||
-      snapshot.version !== row.version_number || snapshot.engineVersion !== 'expression-v2' ||
+      snapshot.version !== row.version_number || !['expression-v2', 'quickjs-v1'].includes(snapshot.engineVersion) ||
       snapshot.contentHash !== hashFormulaSnapshot(snapshot)) {
     throw new Error(`FORMULA_INTEGRITY: Published formula version ${row.id} failed its identity or content hash check.`);
+  }
+  if (snapshot.engineVersion === 'quickjs-v1' &&
+      (!snapshot.code || !snapshot.codeLanguage || snapshot.compiledCode !== compileCustomCode(snapshot.code, snapshot.codeLanguage))) {
+    throw new Error(`FORMULA_INTEGRITY: Published code version ${row.id} differs from its compiled source.`);
   }
   return snapshot;
 }
 
 function snapshotFor(row: Pick<FormulaVersionRow, 'id' | 'formula_id' | 'version_number'>, content: FormulaDraftContent): FormulaVersionSnapshot {
+  const customCode = content.code !== undefined;
+  let compiledCode: string | undefined;
+  if (customCode) {
+    if (!content.codeLanguage) throw new Error('Custom code language is required.');
+    compiledCode = compileCustomCode(content.code!, content.codeLanguage);
+    if (content.dependencies.length) throw new Error('Custom code formulas cannot contain nested formula dependencies yet.');
+  }
   const base = {
     id: row.id,
     formulaId: row.formula_id,
     version: row.version_number,
-    engineVersion: 'expression-v2' as const,
-    expression: content.expression,
+    engineVersion: customCode ? 'quickjs-v1' as const : 'expression-v2' as const,
+    expression: customCode ? '' : content.expression,
+    ...(customCode ? { code: content.code, codeLanguage: content.codeLanguage, compiledCode } : {}),
     parameters: content.parameters,
     output: content.output,
     dependencies: content.dependencies,
@@ -84,6 +97,11 @@ export class FormulaLibraryService {
       throw new Error(`Unauthorized: ${permission} is not granted in this organization.`);
     }
     return member;
+  }
+
+  async testCustomCode(userId: string, organizationId: string, source: string, language: CustomCodeLanguage, inputs: Record<string, unknown>, outputType: CustomCodeOutputType) {
+    await this.authorize(userId, organizationId, 'formulas.author');
+    return executeCustomCode(source, language, inputs, outputType);
   }
 
   private async canUseFormula(organizationId: string, formulaId: string, role: string) {
@@ -163,7 +181,9 @@ export class FormulaLibraryService {
     await this.authorize(userId, organizationId, 'formulas.publish');
     const row = await this.repository.getVersion(organizationId, versionId);
     if (!row || row.status !== 'draft') throw new Error('Formula draft not found.');
-    await this.resolveClosure(organizationId, assertSnapshot(row), true);
+    const snapshot = assertSnapshot(row);
+    if (snapshot.engineVersion === 'quickjs-v1') compileCustomCode(snapshot.code!, snapshot.codeLanguage!);
+    await this.resolveClosure(organizationId, snapshot, true);
     const published = await this.repository.publish(organizationId, versionId, userId);
     return published;
   }
@@ -212,7 +232,7 @@ export class FormulaLibraryService {
     const formulas = await this.list(userId, organizationId);
     return (await Promise.all(formulas.map(async formula => ({
       formula,
-      versions: (await this.repository.listVersions(organizationId, formula.id)).filter(v => v.status === 'published' && !v.revoked_at),
+      versions: (await this.repository.listVersions(organizationId, formula.id)).filter(v => v.status === 'published' && !v.revoked_at && assertSnapshot(v).engineVersion === 'expression-v2'),
     })))).filter(item => item.versions.length);
   }
 

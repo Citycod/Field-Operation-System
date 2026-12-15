@@ -1,0 +1,42 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { parentPort, workerData } from 'node:worker_threads';
+import { getQuickJS, shouldInterruptAfterDeadline } from 'quickjs-emscripten';
+
+const require = createRequire(import.meta.url);
+const decimalSource = readFileSync(require.resolve('decimal.js'), 'utf8');
+
+function unwrap(context, result) {
+  if (result.error) {
+    const message = context.dump(result.error);
+    result.error.dispose();
+    throw new Error(typeof message === 'string' ? message : JSON.stringify(message));
+  }
+  const value = context.dump(result.value);
+  result.value.dispose();
+  return value;
+}
+
+try {
+  const QuickJS = await getQuickJS();
+  const runtime = QuickJS.newRuntime({
+    memoryLimitBytes: workerData.memoryLimitBytes,
+    maxStackSizeBytes: 512 * 1024,
+    interruptHandler: shouldInterruptAfterDeadline(Date.now() + 850),
+  });
+  const context = runtime.newContext();
+  try {
+    unwrap(context, context.evalCode(decimalSource, 'decimal.js trusted runtime library'));
+    unwrap(context, context.evalCode('Object.prototype.constructor = undefined; Function.prototype.constructor = undefined; globalThis.eval = undefined; globalThis.Function = undefined; globalThis.process = undefined; globalThis.require = undefined; globalThis.fetch = undefined; globalThis.XMLHttpRequest = undefined; globalThis.WebSocket = undefined;'));
+    unwrap(context, context.evalCode(`globalThis.__input = JSON.parse(${JSON.stringify(workerData.input)});`));
+    unwrap(context, context.evalCode(workerData.code, 'user-calculation.js'));
+    const serialized = unwrap(context, context.evalCode('JSON.stringify(calculate(__input))'));
+    if (typeof serialized !== 'string') throw new Error('Custom code returned a value that cannot be represented as JSON.');
+    parentPort.postMessage({ ok: true, value: JSON.parse(serialized) });
+  } finally {
+    context.dispose();
+    runtime.dispose();
+  }
+} catch (error) {
+  parentPort.postMessage({ ok: false, error: error instanceof Error ? error.message : 'Custom code failed.' });
+}

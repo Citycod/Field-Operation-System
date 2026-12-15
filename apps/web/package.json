@@ -13,17 +13,19 @@
   "dependencies": {
     "@field/config": "workspace:*",
     "@field/form-builder": "workspace:*",
+    "@field/form-renderer": "workspace:*",
     "@field/types": "workspace:*",
     "@field/ui": "workspace:*",
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.48.1",
     "clsx": "^2.1.1",
+    "decimal.js": "^10.6.0",
     "lucide-react": "^0.468.0",
     "next": "^15.1.0",
+    "quickjs-emscripten": "^0.32.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "tailwind-merge": "^2.5.2",
-    "@field/form-renderer": "workspace:*"
+    "tailwind-merge": "^2.5.2"
   },
   "devDependencies": {
     "@types/node": "^22.10.1",

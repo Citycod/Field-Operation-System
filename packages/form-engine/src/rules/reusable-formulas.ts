@@ -43,7 +43,7 @@ export function validateFormulaPinSet(pin: FormulaPinSet): FormulaVersionSnapsho
   if (!pin || !Array.isArray(pin.versions) || pin.versions.length < 1 || pin.versions.length > 64) fail('CONFIG', 'Formula pin closure is invalid.');
   const byId = new Map<string, FormulaVersionSnapshot>();
   for (const version of pin.versions) {
-    if (!version || !version.id || !version.formulaId || !Number.isSafeInteger(version.version) || version.version < 1 || version.engineVersion !== 'expression-v2' || byId.has(version.id)) fail('VERSION', 'Formula version identity is invalid or duplicated.');
+    if (!version || !version.id || !version.formulaId || !Number.isSafeInteger(version.version) || version.version < 1 || !['expression-v2', 'quickjs-v1'].includes(version.engineVersion) || byId.has(version.id)) fail('VERSION', 'Formula version identity is invalid or duplicated.');
     if (!version.output || !['decimal', 'boolean', 'string'].includes(version.output.type)) fail('TYPE', `Formula ${version.id} output type is invalid.`);
     if (version.output.type === 'decimal' && !['per-row', 'form-result'].includes(version.output.roundingScope ?? '')) fail('POLICY', `Formula ${version.id} must define whether rounding applies per grid row or to a form result.`);
     validateDecimalPolicy(version.output.policy);
@@ -58,7 +58,12 @@ export function validateFormulaPinSet(pin: FormulaPinSet): FormulaVersionSnapsho
       if (!dep || !validCalculationName(dep.alias) || names.has(dep.alias)) fail('CONFIG', `Formula ${version.id} dependency alias is invalid or duplicated.`);
       names.add(dep.alias);
     }
-    for (const ref of parseAdvancedExpression(version.expression).references) if (!names.has(ref)) fail('REFERENCE', `Formula ${version.id} references unknown input ${ref}.`);
+    if (version.engineVersion === 'expression-v2') {
+      if (typeof version.expression !== 'string' || version.code !== undefined) fail('CONFIG', `Formula ${version.id} expression contract is invalid.`);
+      for (const ref of parseAdvancedExpression(version.expression).references) if (!names.has(ref)) fail('REFERENCE', `Formula ${version.id} references unknown input ${ref}.`);
+    } else if (typeof version.code !== 'string' || version.code.length < 1 || version.code.length > 32_000 || typeof version.compiledCode !== 'string' || version.compiledCode.length < 1 || version.compiledCode.length > 64_000 || !['javascript', 'typescript'].includes(version.codeLanguage ?? '') || version.dependencies.length > 0) {
+      fail('CONFIG', `Formula ${version.id} isolated code contract is invalid or contains unsupported nested formulas.`);
+    }
     byId.set(version.id, version);
   }
   const active = new Set<string>(), done = new Set<string>(), order: FormulaVersionSnapshot[] = [];
@@ -92,6 +97,7 @@ export function validateReusableBindings(pin: FormulaPinSet, bindings: Record<st
 
 export function evaluatePinnedFormula(pin: FormulaPinSet, bindings: Record<string, FormulaBinding>, resolveRef: (ref: string) => unknown): FormulaValue {
   const order = validateFormulaPinSet(pin);
+  if (order.some(version => version.engineVersion !== 'expression-v2')) fail('RUNTIME_UNAVAILABLE', 'Custom code formulas require the isolated asynchronous runtime.');
   const byId = new Map(order.map(v => [v.id, v]));
   const root = byId.get(pin.rootVersionId)!;
   checkBindings(bindings, root.parameters, root.id);

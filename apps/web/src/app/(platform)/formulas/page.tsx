@@ -19,7 +19,8 @@ const fieldClass = 'mt-1 block h-9 w-full rounded border border-slate-300 bg-whi
 const buttonClass = 'rounded bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50';
 const quietButton = 'rounded border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 disabled:opacity-50';
 const emptyEditor = () => ({ name: '', description: '', expression: '', parameters: [] as FormulaParameter[], outputType: 'decimal' as FormulaValueType,
-  roundingScope: '' as '' | 'per-row' | 'form-result', policy: emptyPolicy(), dependencies: [] as NestedFormulaReference[] });
+  roundingScope: '' as '' | 'per-row' | 'form-result', policy: emptyPolicy(), dependencies: [] as NestedFormulaReference[],
+  mode: 'expression' as 'expression' | 'code', codeLanguage: 'javascript' as 'javascript' | 'typescript', code: 'function calculate(input) {\n  return input.amount;\n}' });
 
 export default function FormulaLibraryPage() {
   const { activeOrganization, currentRole, isLoading } = useAuth();
@@ -71,7 +72,8 @@ export default function FormulaLibraryPage() {
     setEditor({ name: formula.name, description: formula.description, expression: snapshot.expression,
       parameters: structuredClone(snapshot.parameters), outputType: snapshot.output.type, roundingScope: snapshot.output.roundingScope ?? '',
       policy: { ...snapshot.output.policy, scale: String(snapshot.output.policy.scale), significantDigits: String(snapshot.output.policy.significantDigits) },
-      dependencies: structuredClone(snapshot.dependencies) });
+      dependencies: structuredClone(snapshot.dependencies), mode: snapshot.engineVersion === 'quickjs-v1' ? 'code' : 'expression',
+      codeLanguage: snapshot.codeLanguage ?? 'javascript', code: snapshot.code ?? '' });
     setSamples({}); setResult('');
   }
 
@@ -103,8 +105,9 @@ export default function FormulaLibraryPage() {
       defaultValue: parameter.defaultValue === undefined || parameter.defaultValue === '' ? undefined
         : parameter.type === 'boolean' ? String(parameter.defaultValue) === 'true' : parameter.defaultValue }));
     const roundingScope = editor.roundingScope || undefined;
-    return { expression: editor.expression, parameters, output: { type: editor.outputType, policy,
-      roundingScope: editor.outputType === 'decimal' ? roundingScope : undefined }, dependencies: editor.dependencies };
+    return { expression: editor.mode === 'code' ? '' : editor.expression, parameters, output: { type: editor.outputType, policy,
+      roundingScope: editor.outputType === 'decimal' ? roundingScope : undefined }, dependencies: editor.mode === 'code' ? [] : editor.dependencies,
+      ...(editor.mode === 'code' ? { code: editor.code, codeLanguage: editor.codeLanguage } : {}) };
   }
 
   async function run(action: () => Promise<unknown>, success: string) {
@@ -134,6 +137,13 @@ export default function FormulaLibraryPage() {
     setResult(''); setError('');
     try {
       const contract = content();
+      if (editor.mode === 'code') {
+        const inputs = Object.fromEntries(contract.parameters.filter(parameter => samples[parameter.key] !== undefined && samples[parameter.key] !== '').map(parameter =>
+          [parameter.key, parameter.type === 'boolean' ? samples[parameter.key] === 'true' : samples[parameter.key]]));
+        const tested = await request('/api/formulas/test-code', { method: 'POST', body: JSON.stringify({ organizationId: org, language: editor.codeLanguage, source: editor.code, inputs, outputType: editor.outputType }) });
+        setResult(JSON.stringify(tested.value));
+        return;
+      }
       const root: FormulaVersionSnapshot = { id: 'local-draft-test', formulaId: selected?.id ?? 'local-formula-test', version: version?.version_number ?? 1,
         engineVersion: 'expression-v2', ...contract, contentHash: 'sample-only' };
       const closure = [root];
@@ -176,8 +186,8 @@ export default function FormulaLibraryPage() {
           <label className="text-sm">Name<input className={fieldClass} value={editor.name} disabled={!editable} onChange={event => setEditor({ ...editor, name: event.target.value })} /></label>
           <label className="text-sm">Description<input className={fieldClass} value={editor.description} disabled={!editable} onChange={event => setEditor({ ...editor, description: event.target.value })} /></label>
         </div>
-        <label className="block text-sm">Expression<textarea className="mt-1 min-h-24 w-full rounded border border-slate-300 p-2 font-mono text-sm" value={editor.expression} disabled={!editable} onChange={event => setEditor({ ...editor, expression: event.target.value })} placeholder="amount * rate / 100" /></label>
-        <p className="text-xs text-slate-500">Use parameter keys and nested formula aliases. IF, AND, OR, NOT, SUM, MIN, MAX and COUNT are available. Rates should be explicit parameters.</p>
+        <div className="flex gap-2 border-t border-slate-200 pt-3"><button className={editor.mode === 'expression' ? buttonClass : quietButton} type="button" aria-pressed={editor.mode === 'expression'} disabled={!editable} onClick={() => setEditor({ ...editor, mode: 'expression' })}>Expression</button><button className={editor.mode === 'code' ? buttonClass : quietButton} type="button" aria-pressed={editor.mode === 'code'} disabled={!editable} onClick={() => setEditor({ ...editor, mode: 'code', dependencies: [] })}>JavaScript / TypeScript</button></div>
+        {editor.mode === 'expression' ? <><label className="block text-sm">Expression<textarea className="mt-1 min-h-24 w-full rounded border border-slate-300 p-2 font-mono text-sm" value={editor.expression} disabled={!editable} onChange={event => setEditor({ ...editor, expression: event.target.value })} placeholder="amount * rate / 100" /></label><p className="text-xs text-slate-500">Use parameter keys and nested formula aliases. IF, AND, OR, NOT, SUM, MIN, MAX and COUNT are available. Rates should be explicit parameters.</p></> : <><label className="block text-sm">Language<select className={fieldClass} value={editor.codeLanguage} disabled={!editable} onChange={event => setEditor({ ...editor, codeLanguage: event.target.value as 'javascript' | 'typescript' })}><option value="javascript">JavaScript</option><option value="typescript">TypeScript</option></select></label><label className="block text-sm">calculate(input)<textarea className="mt-1 min-h-56 w-full rounded border border-slate-300 p-2 font-mono text-sm" value={editor.code} disabled={!editable} onChange={event => setEditor({ ...editor, code: event.target.value })} spellCheck={false} /></label><p className="text-xs text-slate-500">Versioned code runs in a fresh QuickJS worker with JSON inputs, Decimal, a 16 MB runtime memory cap and a 1 second limit. Network, process and host APIs are not provided. Code formulas are not yet available for published form submissions.</p></>}
         <section className="space-y-2 border-t border-slate-200 pt-3"><div className="flex items-center justify-between"><h3 className="font-semibold">Input parameters</h3>{editable && <button type="button" className={quietButton} onClick={() => setEditor({ ...editor, parameters: [...editor.parameters, { key: '', type: 'decimal', required: true }] })}>Add input</button>}</div>
           {editor.parameters.map((parameter, index) => <div key={index} className="grid gap-2 rounded bg-slate-50 p-2 sm:grid-cols-[1fr_9rem_7rem_1fr_auto]">
             <input aria-label={`Parameter ${index + 1} key`} className={fieldClass} placeholder="key" value={parameter.key} disabled={!editable} onChange={event => editParameter(index, { key: event.target.value })} />
@@ -216,7 +226,7 @@ export default function FormulaLibraryPage() {
             <label className="text-sm">Round at<select className={fieldClass} value={editor.policy.roundingStage} disabled={!editable} onChange={event => setEditor({ ...editor, policy: { ...editor.policy, roundingStage: event.target.value } })}><option value="">Choose</option><option value="result">Final result</option><option value="each-operation">Each operation</option></select></label>
           </div>
         </section>
-        <section className="space-y-2 border-t border-slate-200 pt-3"><h3 className="font-semibold">Test with sample inputs</h3><p className="text-xs text-slate-500">Tests use the expression engine only; no submission or business record is created.</p>
+        <section className="space-y-2 border-t border-slate-200 pt-3"><h3 className="font-semibold">Test with sample inputs</h3><p className="text-xs text-slate-500">Tests use the selected engine only; no submission or business record is created.</p>
           <div className="grid gap-2 sm:grid-cols-3">{editor.parameters.map(parameter => <label key={parameter.key} className="text-sm">{parameter.key || 'New input'}<input className={fieldClass} value={samples[parameter.key] ?? ''} onChange={event => setSamples({ ...samples, [parameter.key]: event.target.value })} /></label>)}</div>
           <button type="button" className={quietButton} onClick={() => void testFormula()}>Run test</button>{result && <output className="ml-3 text-sm font-semibold text-blue-800">Result: {result}</output>}
         </section>

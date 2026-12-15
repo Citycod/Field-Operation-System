@@ -46,6 +46,27 @@ const memberships = { findUserMembershipInOrg: async (id: string, o: string) => 
   ? { status: 'active', role_key: id === admin ? 'business_admin' : 'manager' } : null } as MembershipRepository;
 
 describe('tenant formula library', () => {
+  it('compiles, versions, tests and publishes an isolated TypeScript formula without making it a form runtime yet', async () => {
+    const repo = new MemoryFormulaRepository();
+    const service = new FormulaLibraryService(repo, memberships);
+    const created = await service.create(admin, org, 'Script tax draft', 'Tenant authored sample only', {
+      expression: '', codeLanguage: 'typescript',
+      code: 'function calculate(input: { gross: string; rate: string }): string { return new Decimal(input.gross).times(input.rate).div(100).toFixed(2); }',
+      parameters: [{ key: 'gross', type: 'decimal', required: true }, { key: 'rate', type: 'decimal', required: true }],
+      output: { type: 'decimal', policy, roundingScope: 'form-result' }, dependencies: [],
+    });
+    const draft = created.version.snapshot_jsonb as unknown as FormulaVersionSnapshot;
+    expect(draft.engineVersion).toBe('quickjs-v1');
+    expect(draft.codeLanguage).toBe('typescript');
+    expect(draft.code).toContain('calculate');
+    expect(draft.compiledCode).toContain('function calculate(input)');
+    expect((await service.testCustomCode(admin, org, draft.code!, 'typescript', { gross: '1234.56', rate: '7.5' }, 'decimal')).value).toBe('92.59');
+    await service.publish(admin, org, created.version.id);
+    const published = await service.detail(admin, org, created.formula.id);
+    expect(published.versions[0].snapshot_jsonb as unknown as FormulaVersionSnapshot).toMatchObject({ engineVersion: 'quickjs-v1', codeLanguage: 'typescript' });
+    expect(await service.selectableVersions(admin, org)).toEqual([]);
+  });
+
   it('publishes immutable version pins, preserves archived pins, and blocks revoked versions', async () => {
     const repo = new MemoryFormulaRepository();
     const service = new FormulaLibraryService(repo, memberships);

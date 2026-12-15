@@ -1,6 +1,6 @@
 # Demo proof and implementation status
 
-Updated 14 December 2026. The owner approved one hosted migration after a verified backup. No push or deployment was performed in this work.
+Updated 15 December 2026. The owner approved one hosted migration after a verified backup. No push or deployment was performed in this work.
 
 | Item | Status | Evidence and reason |
 | --- | --- | --- |
@@ -8,8 +8,8 @@ Updated 14 December 2026. The owner approved one hosted migration after a verifi
 | Payroll form through Form Builder | Partial | A publish-valid one-employee schema and guarded create/save/publish action use the existing FormService and Form Engine. Nested IF preview passes synthetic hand checks. Submission-to-payroll binding and real browser publication remain unverified. Preview tax inputs are not statutory approval. |
 | Payslip PDF | Partial | Server route and service generate a PDF only from an authorized employee's reconciled finalized result. Focused tests pass and a dummy sample PDF exists. Real browser and live finalized record remain unverified. |
 | Expense form | Partial | A publish-valid Form Builder schema requires a receipt and uses the existing manager approval workflow. A one-click create/save/publish route and blue Form Library control are in place. Real browser submission, receipt storage and approval remain unverified. |
-| Employment contract PDF | Not verified | Versioned template and PDF output have not yet been implemented. |
-| Custom JS/TS | Blocked | No verified isolated runtime with network, secret, time and memory controls exists. Code execution stays disabled. |
+| Employment contract PDF | Partial | A versioned form template, contract document service, and PDF route exist locally. Browser generation, storage/retrieval, and employee access remain unverified. |
+| Custom JS/TS | Partial | QuickJS worker, bounded execution, Decimal, Formula Library editor/test endpoint, and versioned source plus compiled code exist locally. Focused runtime tests pass. Builder field selection and server submission execution remain disconnected. |
 | Investment form | Not verified | Deferred until higher-priority flows. |
 
 ## Item 1: finalization safeguard

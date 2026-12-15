@@ -25,8 +25,12 @@ export interface FormulaVersionSnapshot {
   id: string;
   formulaId: string;
   version: number;
-  engineVersion: 'expression-v2';
+  engineVersion: 'expression-v2' | 'quickjs-v1';
   expression: string;
+  /** Present only for versioned, isolated custom-code formulas. */
+  code?: string;
+  codeLanguage?: 'javascript' | 'typescript';
+  compiledCode?: string;
   parameters: FormulaParameter[];
   output: { type: FormulaValueType; policy: DecimalCalculationPolicy; roundingScope?: 'per-row' | 'form-result' };
   dependencies: NestedFormulaReference[];
