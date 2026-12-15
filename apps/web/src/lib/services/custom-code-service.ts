@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads';
+import { resolve as resolvePath } from 'node:path';
 import ts from 'typescript';
 import Decimal from 'decimal.js';
 import type { CodeCalculationRequest } from '@field/form-engine';
@@ -7,6 +8,9 @@ import { validateDecimalPolicy, type DecimalCalculationPolicy } from '@field/for
 export type CustomCodeLanguage = 'javascript' | 'typescript';
 export interface CustomCodeResult { value: unknown; durationMs: number; }
 export type CustomCodeOutputType = 'decimal' | 'boolean' | 'string';
+export function customCodeCompilerVersion(language: CustomCodeLanguage): string {
+  return language === 'typescript' ? `typescript-${ts.version}` : 'javascript-es2020-v1';
+}
 
 const MAX_SOURCE_LENGTH = 32_000;
 const MAX_INPUT_BYTES = 64_000;
@@ -43,7 +47,10 @@ export async function executeCustomCode(source: string, language: CustomCodeLang
   if (input === undefined || Buffer.byteLength(input) > MAX_INPUT_BYTES) throw new Error('Custom code inputs must be JSON under 64 KB.');
   const started = Date.now();
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./quickjs-worker.mjs', import.meta.url), {
+    // Resolve the traced file from the Next application root. Using `new URL()`
+    // here makes webpack emit a worker chunk under a synthetic path that is not
+    // present in Next's standalone/serverless function output.
+    const worker = new Worker(resolvePath(process.cwd(), 'src/lib/services/quickjs-worker.mjs'), {
       workerData: { code, input, memoryLimitBytes: MEMORY_LIMIT_BYTES, policy: policy ? { significantDigits: policy.significantDigits, rounding: policy.rounding } : null },
       resourceLimits: { maxOldGenerationSizeMb: 32, maxYoungGenerationSizeMb: 8, stackSizeMb: 4 },
     });

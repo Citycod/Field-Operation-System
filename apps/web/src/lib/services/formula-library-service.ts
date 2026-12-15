@@ -10,7 +10,7 @@ import type { FormulaAccessRow, FormulaVersionRow } from '@field/types';
 import type { MembershipRepository } from '../repositories/membership-repository';
 import type { FormulaRepository } from '../repositories/formula-repository';
 import { hasPermission } from '../permissions/permissions';
-import { compileCustomCode, executeCustomCode, executePinnedCode, type CustomCodeLanguage, type CustomCodeOutputType } from './custom-code-service';
+import { compileCustomCode, customCodeCompilerVersion, executeCustomCode, executePinnedCode, type CustomCodeLanguage, type CustomCodeOutputType } from './custom-code-service';
 
 export type FormulaDraftContent = Pick<FormulaVersionSnapshot, 'expression' | 'parameters' | 'output' | 'dependencies'> & { code?: string; codeLanguage?: 'javascript' | 'typescript' };
 
@@ -35,7 +35,9 @@ function assertSnapshot(row: FormulaVersionRow): FormulaVersionSnapshot {
     throw new Error(`FORMULA_INTEGRITY: Published formula version ${row.id} failed its identity or content hash check.`);
   }
   if (snapshot.engineVersion === 'quickjs-v1' &&
-      (!snapshot.code || !snapshot.codeLanguage || snapshot.compiledCode !== compileCustomCode(snapshot.code, snapshot.codeLanguage))) {
+      (!snapshot.code || snapshot.source !== snapshot.code || !snapshot.codeLanguage ||
+       !snapshot.compiledCode || snapshot.compiledJs !== snapshot.compiledCode ||
+       !snapshot.compilerVersion || snapshot.compiledCode !== compileCustomCode(snapshot.code, snapshot.codeLanguage))) {
     throw new Error(`FORMULA_INTEGRITY: Published code version ${row.id} differs from its compiled source.`);
   }
   return snapshot;
@@ -55,7 +57,11 @@ function snapshotFor(row: Pick<FormulaVersionRow, 'id' | 'formula_id' | 'version
     version: row.version_number,
     engineVersion: customCode ? 'quickjs-v1' as const : 'expression-v2' as const,
     expression: customCode ? '' : content.expression,
-    ...(customCode ? { code: content.code, codeLanguage: content.codeLanguage, compiledCode } : {}),
+    ...(customCode ? {
+      code: content.code, source: content.code, codeLanguage: content.codeLanguage,
+      compiledCode, compiledJs: compiledCode,
+      compilerVersion: customCodeCompilerVersion(content.codeLanguage!),
+    } : {}),
     parameters: content.parameters,
     output: content.output,
     dependencies: content.dependencies,

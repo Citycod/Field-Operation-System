@@ -16,7 +16,9 @@ try {
   $files = @(
     'supabase/tests/formula_library_setup.sql',
     'supabase/migrations/20261213000000_reusable_formula_library.sql',
-    'supabase/tests/formula_library.sql'
+    'supabase/tests/formula_library.sql',
+    'supabase/migrations/20261215000000_quickjs_formula_version_guard.sql',
+    'supabase/tests/quickjs_formula_versions.sql'
   )
   foreach ($relative in $files) {
     $local = Join-Path $root $relative

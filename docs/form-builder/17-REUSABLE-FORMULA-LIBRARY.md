@@ -1,6 +1,6 @@
 # Reusable Formula Library — Release A implementation note
 
-**Status:** Implemented and locally verified under Node.js 22.24.0. The additive migration was applied to the hosted database on 2026-12-14. The hosted schema is present, but a signed-in end-to-end Formula Library workflow has not yet been verified. Custom JavaScript and TypeScript execution remains disabled.
+**Status:** Expression library and QuickJS formula snapshots are implemented. Migration `20261215000000_quickjs_formula_version_guard.sql` adds database acceptance and required-shape validation for `quickjs-v1`, retaining all existing publication and immutability checks. See `FORMULA-MIGRATION-LOG.md` for the hosted application result.
 
 ## What is implemented
 

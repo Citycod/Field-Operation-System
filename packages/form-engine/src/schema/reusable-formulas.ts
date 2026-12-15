@@ -31,6 +31,10 @@ export interface FormulaVersionSnapshot {
   code?: string;
   codeLanguage?: 'javascript' | 'typescript';
   compiledCode?: string;
+  /** Explicit QuickJS snapshot identity fields validated by the database guard. */
+  source?: string;
+  compiledJs?: string;
+  compilerVersion?: string;
   parameters: FormulaParameter[];
   output: { type: FormulaValueType; policy: DecimalCalculationPolicy; roundingScope?: 'per-row' | 'form-result' };
   dependencies: NestedFormulaReference[];
