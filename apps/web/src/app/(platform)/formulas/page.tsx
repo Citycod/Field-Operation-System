@@ -36,6 +36,7 @@ export default function FormulaLibraryPage() {
   const [access, setAccess] = useState<string[]>([]);
   const [samples, setSamples] = useState<Record<string, string>>({});
   const [result, setResult] = useState<string>('');
+  const [codeTestPassed, setCodeTestPassed] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
@@ -74,6 +75,8 @@ export default function FormulaLibraryPage() {
       policy: { ...snapshot.output.policy, scale: String(snapshot.output.policy.scale), significantDigits: String(snapshot.output.policy.significantDigits) },
       dependencies: structuredClone(snapshot.dependencies), mode: snapshot.engineVersion === 'quickjs-v1' ? 'code' : 'expression',
       codeLanguage: snapshot.codeLanguage ?? 'javascript', code: snapshot.code ?? '' });
+    setCodeTestPassed(Boolean((snapshot as FormulaVersionSnapshot & { testAttestation?: { passed?: boolean; sourceHash?: string } }).testAttestation?.passed &&
+      (snapshot as FormulaVersionSnapshot & { testAttestation?: { passed?: boolean; sourceHash?: string } }).testAttestation?.sourceHash === snapshot.contentHash));
     setSamples({}); setResult('');
   }
 
@@ -138,10 +141,14 @@ export default function FormulaLibraryPage() {
     try {
       const contract = content();
       if (editor.mode === 'code') {
+        if (!selected || version?.status !== 'draft') throw new Error('Save the code formula draft before testing it for publication.');
+        await request(`/api/formula-versions/${encodeURIComponent(version.id)}`, { method: 'PATCH', body: JSON.stringify({ organizationId: org, action: 'edit', content: contract }) });
         const inputs = Object.fromEntries(contract.parameters.filter(parameter => samples[parameter.key] !== undefined && samples[parameter.key] !== '').map(parameter =>
           [parameter.key, parameter.type === 'boolean' ? samples[parameter.key] === 'true' : samples[parameter.key]]));
-        const tested = await request('/api/formulas/test-code', { method: 'POST', body: JSON.stringify({ organizationId: org, language: editor.codeLanguage, source: editor.code, inputs, outputType: editor.outputType }) });
+        const tested = await request('/api/formulas/test-code', { method: 'POST', body: JSON.stringify({ organizationId: org, draftVersionId: version.id, inputs }) });
         setResult(JSON.stringify(tested.value));
+        setCodeTestPassed(tested.passed === true);
+        await choose(selected.id);
         return;
       }
       const root: FormulaVersionSnapshot = { id: 'local-draft-test', formulaId: selected?.id ?? 'local-formula-test', version: version?.version_number ?? 1,
@@ -187,7 +194,7 @@ export default function FormulaLibraryPage() {
           <label className="text-sm">Description<input className={fieldClass} value={editor.description} disabled={!editable} onChange={event => setEditor({ ...editor, description: event.target.value })} /></label>
         </div>
         <div className="flex gap-2 border-t border-slate-200 pt-3"><button className={editor.mode === 'expression' ? buttonClass : quietButton} type="button" aria-pressed={editor.mode === 'expression'} disabled={!editable} onClick={() => setEditor({ ...editor, mode: 'expression' })}>Expression</button><button className={editor.mode === 'code' ? buttonClass : quietButton} type="button" aria-pressed={editor.mode === 'code'} disabled={!editable} onClick={() => setEditor({ ...editor, mode: 'code', dependencies: [] })}>JavaScript / TypeScript</button></div>
-        {editor.mode === 'expression' ? <><label className="block text-sm">Expression<textarea className="mt-1 min-h-24 w-full rounded border border-slate-300 p-2 font-mono text-sm" value={editor.expression} disabled={!editable} onChange={event => setEditor({ ...editor, expression: event.target.value })} placeholder="amount * rate / 100" /></label><p className="text-xs text-slate-500">Use parameter keys and nested formula aliases. IF, AND, OR, NOT, SUM, MIN, MAX and COUNT are available. Rates should be explicit parameters.</p></> : <><label className="block text-sm">Language<select className={fieldClass} value={editor.codeLanguage} disabled={!editable} onChange={event => setEditor({ ...editor, codeLanguage: event.target.value as 'javascript' | 'typescript' })}><option value="javascript">JavaScript</option><option value="typescript">TypeScript</option></select></label><label className="block text-sm">calculate(input)<textarea className="mt-1 min-h-56 w-full rounded border border-slate-300 p-2 font-mono text-sm" value={editor.code} disabled={!editable} onChange={event => setEditor({ ...editor, code: event.target.value })} spellCheck={false} /></label><p className="text-xs text-slate-500">Versioned code runs in a fresh QuickJS worker with JSON inputs, Decimal, a 16 MB runtime memory cap and a 1 second limit. Network, process and host APIs are not provided. Code formulas are not yet available for published form submissions.</p></>}
+        {editor.mode === 'expression' ? <><label className="block text-sm">Expression<textarea className="mt-1 min-h-24 w-full rounded border border-slate-300 p-2 font-mono text-sm" value={editor.expression} disabled={!editable} onChange={event => setEditor({ ...editor, expression: event.target.value })} placeholder="amount * rate / 100" /></label><p className="text-xs text-slate-500">Use parameter keys and nested formula aliases. IF, AND, OR, NOT, SUM, MIN, MAX and COUNT are available. Rates should be explicit parameters.</p></> : <><label className="block text-sm">Language<select className={fieldClass} value={editor.codeLanguage} disabled={!editable} onChange={event => { setEditor({ ...editor, codeLanguage: event.target.value as 'javascript' | 'typescript' }); setCodeTestPassed(false); }}><option value="javascript">JavaScript</option><option value="typescript">TypeScript</option></select></label><label className="block text-sm">calculate(input)<textarea className="mt-1 min-h-56 w-full rounded border border-slate-300 p-2 font-mono text-sm" value={editor.code} disabled={!editable} onChange={event => { setEditor({ ...editor, code: event.target.value }); setCodeTestPassed(false); }} spellCheck={false} /></label><p className="text-xs text-slate-500">Versioned code runs in a fresh QuickJS worker with JSON inputs, Decimal, a 16 MB runtime memory cap and a 1 second limit. Network, process and host APIs are not provided. Code formulas are not yet available for published form submissions.</p></>}
         <section className="space-y-2 border-t border-slate-200 pt-3"><div className="flex items-center justify-between"><h3 className="font-semibold">Input parameters</h3>{editable && <button type="button" className={quietButton} onClick={() => setEditor({ ...editor, parameters: [...editor.parameters, { key: '', type: 'decimal', required: true }] })}>Add input</button>}</div>
           {editor.parameters.map((parameter, index) => <div key={index} className="grid gap-2 rounded bg-slate-50 p-2 sm:grid-cols-[1fr_9rem_7rem_1fr_auto]">
             <input aria-label={`Parameter ${index + 1} key`} className={fieldClass} placeholder="key" value={parameter.key} disabled={!editable} onChange={event => editParameter(index, { key: event.target.value })} />
@@ -227,12 +234,12 @@ export default function FormulaLibraryPage() {
           </div>
         </section>
         <section className="space-y-2 border-t border-slate-200 pt-3"><h3 className="font-semibold">Test with sample inputs</h3><p className="text-xs text-slate-500">Tests use the selected engine only; no submission or business record is created.</p>
-          <div className="grid gap-2 sm:grid-cols-3">{editor.parameters.map(parameter => <label key={parameter.key} className="text-sm">{parameter.key || 'New input'}<input className={fieldClass} value={samples[parameter.key] ?? ''} onChange={event => setSamples({ ...samples, [parameter.key]: event.target.value })} /></label>)}</div>
+        <div className="grid gap-2 sm:grid-cols-3">{editor.parameters.map(parameter => <label key={parameter.key} className="text-sm">{parameter.key || 'New input'}<input className={fieldClass} value={samples[parameter.key] ?? ''} onChange={event => { setSamples({ ...samples, [parameter.key]: event.target.value }); if (editor.mode === 'code') setCodeTestPassed(false); }} /></label>)}</div>
           <button type="button" className={quietButton} onClick={() => void testFormula()}>Run test</button>{result && <output className="ml-3 text-sm font-semibold text-blue-800">Result: {result}</output>}
         </section>
         <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-3">
           {editable && <button type="button" className={buttonClass} disabled={busy || !org} onClick={() => void save()}>{selected ? 'Save draft' : 'Create formula'}</button>}
-          {selected && version?.status === 'draft' && canPublish && <button type="button" className={quietButton} disabled={busy} onClick={() => void run(async () => { await request(`/api/formula-versions/${encodeURIComponent(version.id)}`, { method: 'PATCH', body: JSON.stringify({ organizationId: org, action: 'publish' }) }); await choose(selected.id); }, 'Formula version published.')}>Publish saved draft</button>}
+          {selected && version?.status === 'draft' && canPublish && <button type="button" className={quietButton} disabled={busy || (version.snapshot_jsonb.engineVersion === 'quickjs-v1' && !codeTestPassed)} onClick={() => void run(async () => { await request(`/api/formula-versions/${encodeURIComponent(version.id)}`, { method: 'PATCH', body: JSON.stringify({ organizationId: org, action: 'publish' }) }); await choose(selected.id); }, 'Formula version published.')}>Publish saved draft</button>}
           {selected && version?.status !== 'draft' && canAuthor && <button type="button" className={quietButton} disabled={busy} onClick={() => void run(async () => { await request(`/api/formulas/${encodeURIComponent(selected.id)}/draft`, { method: 'POST', body: JSON.stringify({ organizationId: org }) }); await choose(selected.id); }, 'New draft created. Existing published versions stay unchanged.')}>Create new draft</button>}
           {selected && version?.status === 'published' && canPublish && <button type="button" className={quietButton} disabled={busy} onClick={() => void run(async () => { await request(`/api/formula-versions/${encodeURIComponent(version.id)}`, { method: 'PATCH', body: JSON.stringify({ organizationId: org, action: 'archive' }) }); await choose(selected.id); }, 'Version archived. Existing pinned forms can still use it.')}>Archive version</button>}
         </div>

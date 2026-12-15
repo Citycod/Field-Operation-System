@@ -20,13 +20,13 @@ interface CatalogItem {
   versions: Array<{ id: string; version_number: number; snapshot_jsonb: FormulaVersionSnapshot }>;
 }
 
-export function ReusableFormulaEditor({ schema, field, organizationId, onReusableChange }: VisualCalculationBuilderProps & { schema: NonNullable<VisualCalculationBuilderProps['schema']> }) {
+export function ReusableFormulaEditor({ schema, field, organizationId, onReusableChange, codeLanguage }: VisualCalculationBuilderProps & { schema: NonNullable<VisualCalculationBuilderProps['schema']>; codeLanguage?: 'javascript' | 'typescript' }) {
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [pin, setPin] = useState<FormulaPinSet | null>(null);
   const [samples, setSamples] = useState<Record<string, string>>({});
-  const [test, setTest] = useState<{ output?: string | boolean; error?: string } | null>(null);
+  const [test, setTest] = useState<{ output?: string | boolean; error?: string; durationMs?: number } | null>(null);
   const config = 'calculationConfig' in field ? field.calculationConfig : undefined;
   const execution = config?.execution?.language === 'reusable' ? config.execution : undefined;
   const { formFields, rowFields, rowTab } = calculationContext(schema, field.id);
@@ -57,11 +57,13 @@ export function ReusableFormulaEditor({ schema, field, organizationId, onReusabl
 
   const root = pin?.versions.find(version => version.id === pin.rootVersionId) ?? null;
   const choices = catalog.flatMap(item => item.versions.filter(version => {
+    if (codeLanguage && (version.snapshot_jsonb.engineVersion !== 'quickjs-v1' || version.snapshot_jsonb.codeLanguage !== codeLanguage)) return false;
+    if (!codeLanguage && version.snapshot_jsonb.engineVersion === 'quickjs-v1') return false;
     const scope = version.snapshot_jsonb.output.roundingScope;
     return !scope || (scope === 'per-row' ? Boolean(rowTab) : !rowTab);
   }).map(version => ({
     id: version.id, label: `${item.formula.name} · v${version.version_number}`, description: item.formula.description,
-  })));
+  }))); 
 
   async function selectVersion(id: string) {
     if (!id || !organizationId || !onReusableChange) return;
@@ -102,7 +104,7 @@ export function ReusableFormulaEditor({ schema, field, organizationId, onReusabl
         const response = await fetch('/api/formulas/test-code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ organizationId, versionId: root.id, inputs }) });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error ?? 'Code formula test failed.');
-        setTest({ output: data.value });
+        setTest({ output: data.value, durationMs: data.durationMs });
         return;
       }
       const output = evaluatePinnedFormula(pin, execution.inputs, ref => samples[ref]);
@@ -119,7 +121,7 @@ export function ReusableFormulaEditor({ schema, field, organizationId, onReusabl
       </select>
     </label>
     {loading && <p role="status">Loading formula library…</p>}
-    {!loading && !choices.length && <p className="fb-help">No published formulas are available to this organization. Create and publish one in the Formula Library.</p>}
+    {!loading && !choices.length && <p className="fb-help">No published {codeLanguage ? `${codeLanguage === 'javascript' ? 'JavaScript' : 'TypeScript'} ` : ''}formulas are available. Create, test and publish one in the <a href="/formulas">Formula Library</a>, then return here.</p>}
     {error && <p role="alert">{error}</p>}
     {root && execution && <>
       <p className="fb-help">Version {root.version} · {root.engineVersion}. The published form will pin this version and every nested dependency.</p>
@@ -151,15 +153,16 @@ export function ReusableFormulaEditor({ schema, field, organizationId, onReusabl
       </div>
       <div className="fb-reusable-test">
         <strong>Test with sample values</strong>
-        <p className="fb-help">Tests run locally with the shared expression engine. No submission or business record is created.</p>
+        <p className="fb-help">Tests do not create submissions or business records. Code formulas run on the server in the isolated QuickJS worker.</p>
         {[...new Set(Object.values(execution.inputs).filter(binding => binding.kind === 'reference').map(binding => (binding as Extract<FormulaBinding, { kind: 'reference' }>).ref))].map(ref => {
           return <label key={ref}>{ref}<input aria-label={`Sample ${ref}`} value={samples[ref] ?? ''} onChange={event => setSamples({ ...samples, [ref]: event.target.value })} /></label>;
         })}
         <button type="button" onClick={() => void testFormula()}>Run test</button>
         {test?.error && <p role="alert">{test.error}</p>}
-        {test?.output !== undefined && <output>Calculated output: {String(test.output)}</output>}
+        {test?.output !== undefined && <output>Calculated output: {String(test.output)}{test.durationMs !== undefined ? ` (${test.durationMs} ms)` : ''}</output>}
       </div>
     </>}
     {rowTab && <p className="fb-help">Each {rowTab.title} row is calculated independently.</p>}
   </section>;
 }
+

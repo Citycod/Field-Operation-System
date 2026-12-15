@@ -60,7 +60,8 @@ describe('tenant formula library', () => {
     expect(draft.codeLanguage).toBe('typescript');
     expect(draft.code).toContain('calculate');
     expect(draft.compiledCode).toContain('function calculate(input)');
-    expect((await service.testCustomCode(admin, org, draft.code!, 'typescript', { gross: '1234.56', rate: '7.5' }, 'decimal')).value).toBe('92.59');
+    await expect(service.publish(admin, org, created.version.id)).rejects.toThrow(/passing test/i);
+    expect((await service.testDraftCode(admin, org, created.version.id, { gross: '1234.56', rate: '7.5' })).value).toBe('92.59');
     await service.publish(admin, org, created.version.id);
     const published = await service.detail(admin, org, created.formula.id);
     expect(published.versions[0].snapshot_jsonb as unknown as FormulaVersionSnapshot).toMatchObject({ engineVersion: 'quickjs-v1', codeLanguage: 'typescript' });

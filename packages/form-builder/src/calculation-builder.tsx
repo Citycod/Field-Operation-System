@@ -54,10 +54,10 @@ function humanizeKey(raw: string): string {
 
 export function VisualCalculationBuilder(props: VisualCalculationBuilderProps) {
   const config = ('calculationConfig' in props.field ? props.field.calculationConfig : undefined);
-  const [mode, setMode] = useState<'basic' | 'advanced' | 'reusable'>(config?.execution?.language === 'reusable' ? 'reusable' : config?.execution && config.operation === 'custom' ? 'advanced' : 'basic');
+  const [mode, setMode] = useState<'basic' | 'advanced' | 'reusable' | 'javascript' | 'typescript'>(config?.execution?.language === 'reusable' ? 'reusable' : config?.execution && config.operation === 'custom' ? 'advanced' : 'basic');
   const context = props.schema ? calculationContext(props.schema, props.field.id) : undefined;
   const scopedFields = context ? [...context.formFields, ...context.rowFields].map(f => ({ key: f.key, label: f.label, type: f.type })) : props.availableFields;
-  const changeMode = (next: 'basic' | 'advanced' | 'reusable') => {
+  const changeMode = (next: 'basic' | 'advanced' | 'reusable' | 'javascript' | 'typescript') => {
     if (next !== 'reusable' && config?.execution?.language === 'reusable') {
       props.onChange({ calculationConfig: { operation: next === 'basic' ? 'sum' : 'custom', operands: [], formula: next === 'advanced' ? '' : undefined } } as Partial<FieldDefinition & DetailsColumnDefinition>);
     }
@@ -68,14 +68,15 @@ export function VisualCalculationBuilder(props: VisualCalculationBuilderProps) {
       <button type="button" className="fb-formula-mode-btn" aria-pressed={mode === 'basic'} onClick={() => changeMode('basic')}>Basic</button>
       <button type="button" className="fb-formula-mode-btn" aria-pressed={mode === 'advanced'} onClick={() => changeMode('advanced')}>Advanced</button>
       <button type="button" className="fb-formula-mode-btn" aria-pressed={mode === 'reusable'} onClick={() => changeMode('reusable')}>Reusable formula</button>
+      <button type="button" className="fb-formula-mode-btn" aria-pressed={mode === 'javascript'} onClick={() => changeMode('javascript')}>JavaScript</button>
+      <button type="button" className="fb-formula-mode-btn" aria-pressed={mode === 'typescript'} onClick={() => changeMode('typescript')}>TypeScript</button>
     </div>
     <p className="fb-help">{mode === 'advanced' ? 'Conditions, variables and explicit decimal policies.' : 'Choose operations and inputs. Existing saved calculations keep their original arithmetic.'}</p>
-    {mode === 'reusable' && props.schema
-      ? <ReusableFormulaEditor {...props} schema={props.schema} />
+    {(mode === 'reusable' || mode === 'javascript' || mode === 'typescript') && props.schema
+      ? <ReusableFormulaEditor {...props} schema={props.schema} codeLanguage={mode === 'javascript' || mode === 'typescript' ? mode : undefined} />
       : (mode === 'advanced' || config?.execution?.language === 'expression') && props.schema
       ? <AdvancedCalculationEditor {...props} schema={props.schema} basic={mode === 'basic'} />
       : <LegacyCalculationBuilder {...props} availableFields={scopedFields} gridColumns={props.gridColumns?.filter(c => c.colKey !== props.field.key)} />}
-    <p className="fb-help">JavaScript / TypeScript execution is unavailable until an isolated runtime is configured.</p>
   </div>;
 }
 

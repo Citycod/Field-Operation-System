@@ -23,7 +23,7 @@ function canonical(value: unknown): string {
 }
 
 export function hashFormulaSnapshot(snapshot: Omit<FormulaVersionSnapshot, 'contentHash'>): string {
-  const { contentHash: _ignored, ...content } = snapshot as FormulaVersionSnapshot;
+  const { contentHash: _ignored, testAttestation: _test, ...content } = snapshot as FormulaVersionSnapshot & { testAttestation?: unknown };
   return `sha256:${createHash('sha256').update(canonical(content)).digest('hex')}`;
 }
 
@@ -102,6 +102,27 @@ export class FormulaLibraryService {
   async testCustomCode(userId: string, organizationId: string, source: string, language: CustomCodeLanguage, inputs: Record<string, unknown>, outputType: CustomCodeOutputType) {
     await this.authorize(userId, organizationId, 'formulas.author');
     return executeCustomCode(source, language, inputs, outputType);
+  }
+
+  async testDraftCode(userId: string, organizationId: string, versionId: string, inputs: Record<string, unknown>) {
+    await this.authorize(userId, organizationId, 'formulas.author');
+    const row = await this.repository.getVersion(organizationId, versionId);
+    if (!row || row.status !== 'draft') throw new Error('Formula draft not found.');
+    const snapshot = assertSnapshot(row);
+    if (snapshot.engineVersion !== 'quickjs-v1') throw new Error('Only code formula drafts require code testing.');
+    const inputHash = createHash('sha256').update(canonical(inputs)).digest('hex');
+    try {
+      const tested = await executeCustomCode(snapshot.compiledCode!, 'javascript', inputs, snapshot.output.type);
+      const attestation = { sourceHash: snapshot.contentHash, inputHash, passed: true, resultHash: createHash('sha256').update(canonical(tested.value)).digest('hex') };
+      const stored = { ...snapshot, testAttestation: attestation } as FormulaVersionSnapshot & { testAttestation: typeof attestation };
+      await this.repository.updateDraft(organizationId, versionId, userId, stored as unknown as FormulaVersionRow['snapshot_jsonb']);
+      return { value: tested.value, durationMs: tested.durationMs, passed: true };
+    } catch (error) {
+      const attestation = { sourceHash: snapshot.contentHash, inputHash, passed: false, resultHash: null };
+      const stored = { ...snapshot, testAttestation: attestation } as FormulaVersionSnapshot & { testAttestation: typeof attestation };
+      await this.repository.updateDraft(organizationId, versionId, userId, stored as unknown as FormulaVersionRow['snapshot_jsonb']);
+      throw error;
+    }
   }
 
   async testPinnedCode(userId: string, organizationId: string, versionId: string, inputs: Record<string, unknown>) {
@@ -189,7 +210,11 @@ export class FormulaLibraryService {
     const row = await this.repository.getVersion(organizationId, versionId);
     if (!row || row.status !== 'draft') throw new Error('Formula draft not found.');
     const snapshot = assertSnapshot(row);
-    if (snapshot.engineVersion === 'quickjs-v1') compileCustomCode(snapshot.code!, snapshot.codeLanguage!);
+    if (snapshot.engineVersion === 'quickjs-v1') {
+      compileCustomCode(snapshot.code!, snapshot.codeLanguage!);
+      const attestation = (snapshot as FormulaVersionSnapshot & { testAttestation?: { sourceHash: string; passed: boolean } }).testAttestation;
+      if (!attestation?.passed || attestation.sourceHash !== snapshot.contentHash) throw new Error('FORMULA_TEST_REQUIRED: Run a passing test for the current code source before publishing.');
+    }
     await this.resolveClosure(organizationId, snapshot, true);
     const published = await this.repository.publish(organizationId, versionId, userId);
     return published;

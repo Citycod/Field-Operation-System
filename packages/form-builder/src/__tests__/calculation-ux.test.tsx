@@ -109,6 +109,15 @@ function enableAdvanced() {
   );
 }
 describe("calculation authoring UX", () => {
+  it.each(['JavaScript', 'TypeScript'] as const)('shows the published code formula picker in %s mode without an unavailable notice', async (language) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ formulas: [] }) }));
+    render(<Editor />);
+    fireEvent.click(screen.getByRole('button', { name: language }));
+    expect(await screen.findByLabelText('Published formula version')).toBeTruthy();
+    expect(screen.queryByText(/execution is unavailable/i)).toBeNull();
+    expect(screen.getByText(new RegExp(`No published ${language} formulas`))).toBeTruthy();
+    vi.unstubAllGlobals();
+  });
   it('tests table aggregates through labeled sample rows and rejects malformed JSON samples', () => {
     const schema = sampleSchema();
     schema.tabs.push({ id: 'items', key: 'items', title: 'Items', type: 'details', order: 1, configuration: { columns: [
