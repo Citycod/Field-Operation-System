@@ -84,6 +84,7 @@ describe('monthly statutory payroll pipeline', () => {
     } } as unknown as PayrollResultRow;
     const source = { period: january, result: priorResult };
     expect(resolveApprovedPayeYtd('org', 'member-1', period, [source])).toMatchObject({ gross_emoluments: '2900000', paye_withheld: '320000', source_period_id: 'period-1' });
+    expect(resolveApprovedPayeYtd('org', 'member-1', period, [{ period: { ...january, status: 'finalized' }, result: priorResult }])).toMatchObject({ gross_emoluments: '2900000', paye_withheld: '320000', source_period_id: 'period-1' });
     expect(() => resolveApprovedPayeYtd('org', 'member-1', period, [source, source])).toThrow(/duplicate/i);
     expect(() => resolveApprovedPayeYtd('org', 'member-1', period, [{ ...source, result: { ...priorResult, organization_id: 'other' } }])).toThrow(/tenant/i);
   });

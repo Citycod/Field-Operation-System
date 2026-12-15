@@ -53,7 +53,7 @@ export function resolveApprovedPayeYtd(
       result.period_id !== period.id || result.membership_id !== membershipId) fail('Invalid tenant or employee scope in a YTD source.');
     if (period.id === target.id) fail('The current payroll period cannot supply its own YTD values.');
     if (period.starts_on.slice(0, 4) !== taxYear) continue;
-    if (period.status !== 'approved' || period.statutory_status !== 'calculated') fail('YTD sources must be approved statutory payroll periods.');
+    if (!['approved', 'finalized'].includes(period.status) || period.statutory_status !== 'calculated') fail('YTD sources must be approved statutory payroll periods.');
     if (seenPeriods.has(period.id)) fail('Duplicate approved YTD payroll period.');
     seenPeriods.add(period.id);
     if (period.starts_on > target.starts_on) fail('A later approved payroll period blocks historical recalculation.');
