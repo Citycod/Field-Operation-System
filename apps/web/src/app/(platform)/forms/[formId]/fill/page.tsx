@@ -1,9 +1,9 @@
 'use client';
 
-import { use, useEffect, useState } from 'react';
+import { use, useCallback, useEffect, useState } from 'react';
 import { FormRenderer, type RendererValue } from '@field/form-renderer';
 import { useAuth } from '@/lib/auth/auth-context';
-import type { FormSchemaV1 } from '@field/form-engine';
+import type { CodeCalculationRequest, FormSchemaV1 } from '@field/form-engine';
 import '@field/form-renderer/styles.css';
 
 type Published = { form: { title: string }; publishedVersion: { schema_jsonb: FormSchemaV1 } };
@@ -17,6 +17,14 @@ export default function FillFormPage({ params }: { params: Promise<{ formId: str
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState('');
   const [uploadedIds, setUploadedIds] = useState<string[]>([]);
+  const runCode = useCallback(async (request: CodeCalculationRequest): Promise<string | boolean> => {
+    if (!org) throw new Error('Select an organization to calculate.');
+    const response = await fetch('/api/formulas/test-code', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ organizationId: org, versionId: request.version.id, inputs: request.inputs }) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error ?? 'Calculation failed.');
+    return data.value;
+  }, [org]);
   useEffect(() => {
     if (!org) return;
     let active = true;
@@ -71,7 +79,7 @@ export default function FillFormPage({ params }: { params: Promise<{ formId: str
           } catch (caught) { setError(caught instanceof Error ? caught.message : 'File unavailable.'); }
         }}>Open receipt</button>)}
       </div>
-      : published ? <fieldset disabled={busy}><FormRenderer schema={published.publishedVersion.schema_jsonb} onSubmit={value => void submit(value)} /></fieldset>
+      : published ? <fieldset disabled={busy}><FormRenderer schema={published.publishedVersion.schema_jsonb} runCode={runCode} onSubmit={value => void submit(value)} /></fieldset>
       : !error ? <p>Loading form…</p> : null}
     {busy && <p role="status">Uploading and submitting…</p>}
   </main>;

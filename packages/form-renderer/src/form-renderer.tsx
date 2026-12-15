@@ -100,6 +100,7 @@ function ValidForm({
     return () => { current = false; };
   }, [schema, rawValue.fields, rawValue.details, allSchemaFields, hasCode, props.runCode]);
   const effective = hasCode && asyncResult ? asyncResult.calculations : calcResult;
+  const codePending = hasCode && Boolean(props.runCode) && !asyncResult;
   const ruleEffects = hasCode && asyncResult ? asyncResult.ruleEffects : syncRuleEffects;
   const value: RendererValue = {
     ...rawValue,
@@ -218,12 +219,13 @@ function ValidForm({
       onSubmit={(e) => {
         e.preventDefault();
         if (readonly) return;
+        if (codePending) return;
         const nextErrors = validateValue(
           schema,
           value,
           lookupOptionsRef.current,
         );
-        nextErrors.push(...calcResult.errors.map(issue => ({ path: issue.path, label: 'Calculation', message: issue.message })));
+        nextErrors.push(...effective.errors.map(issue => ({ path: issue.path, label: 'Calculation', message: issue.message })));
         setErrors(nextErrors);
         setChecked(true);
         if (nextErrors.length) {
@@ -262,10 +264,11 @@ function ValidForm({
           Preview only. Entries, notes and selected files are not saved.
         </p>
       )}
-      {calcResult.errors.length > 0 && (
+      {codePending && <p role="status">Calculating on the server…</p>}
+      {!codePending && effective.errors.length > 0 && (
         <div role="alert" className="fr-error-summary">
           <strong>Calculations must be corrected before submitting.</strong>
-          <ul>{calcResult.errors.map((issue, i) => <li key={i}>{issue.path}: {issue.message}</li>)}</ul>
+          <ul>{effective.errors.map((issue, i) => <li key={i}>{issue.path}: {issue.message}</li>)}</ul>
         </div>
       )}
       {!!errors.length && (
@@ -412,7 +415,7 @@ function ValidForm({
               : "Changes stay in this session.")}
         </p>
         {!readonly && (
-          <Button type="submit" size="sm">
+          <Button type="submit" size="sm" disabled={codePending}>
             {mode === "preview" ? "Validate preview" : "Validate form"}
           </Button>
         )}
