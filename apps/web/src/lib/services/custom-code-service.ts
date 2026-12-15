@@ -1,5 +1,6 @@
 import { Worker } from 'node:worker_threads';
 import { resolve as resolvePath } from 'node:path';
+import { existsSync } from 'node:fs';
 import ts from 'typescript';
 import Decimal from 'decimal.js';
 import type { CodeCalculationRequest } from '@field/form-engine';
@@ -50,7 +51,9 @@ export async function executeCustomCode(source: string, language: CustomCodeLang
     // Resolve the traced file from the Next application root. Using `new URL()`
     // here makes webpack emit a worker chunk under a synthetic path that is not
     // present in Next's standalone/serverless function output.
-    const worker = new Worker(resolvePath(process.cwd(), 'src/lib/services/quickjs-worker.mjs'), {
+    const bundledWorker = resolvePath(process.cwd(), '.quickjs-runtime/quickjs-worker.mjs');
+    const workerFile = existsSync(bundledWorker) ? bundledWorker : resolvePath(process.cwd(), 'src/lib/services/quickjs-worker.mjs');
+    const worker = new Worker(workerFile, {
       workerData: { code, input, memoryLimitBytes: MEMORY_LIMIT_BYTES, policy: policy ? { significantDigits: policy.significantDigits, rounding: policy.rounding } : null },
       resourceLimits: { maxOldGenerationSizeMb: 32, maxYoungGenerationSizeMb: 8, stackSizeMb: 4 },
     });

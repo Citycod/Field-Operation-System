@@ -39,3 +39,7 @@ test-results/
 # Local Supabase project link/cache (never version-control connection metadata)
 supabase/.temp/
 supabase/.branches/
+
+.vercel
+.env*
+.quickjs-runtime/

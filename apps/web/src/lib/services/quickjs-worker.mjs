@@ -1,10 +1,13 @@
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { parentPort, workerData } from 'node:worker_threads';
 import { getQuickJS, shouldInterruptAfterDeadline } from 'quickjs-emscripten';
+import { createRequire } from 'node:module';
 
-const require = createRequire(import.meta.url);
-const decimalSource = readFileSync(require.resolve('decimal.js'), 'utf8');
+const decimalUrl = new URL('./decimal.js', import.meta.url);
+const decimalSource = (() => {
+  try { return readFileSync(decimalUrl, 'utf8'); }
+  catch { return readFileSync(createRequire(import.meta.url).resolve('decimal.js'), 'utf8'); }
+})();
 
 function unwrap(context, result) {
   if (result.error) {
