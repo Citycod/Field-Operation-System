@@ -18,7 +18,7 @@ export async function GET(
     }
 
     const { userId, service } = await authenticatedFormService();
-    const result = await service.getPublishedVersionForPreview({
+    const result = searchParams.get('action') === 'fill' ? await service.getPublishedForm({ userId, organizationId, formId, action: 'create_submission' }) : await service.getPublishedVersionForPreview({
       userId,
       organizationId,
       formId,

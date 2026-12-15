@@ -29,6 +29,7 @@ import {
 import type { FormulaRepository } from '../repositories/formula-repository';
 import { verifyPublishedFormulaPins } from './formula-library-service';
 import { executePinnedCode } from './custom-code-service';
+import { verifyFormFileReferences, bindFormFileReferences } from '../files/form-files';
 
 export interface SubmitFormPayload {
   fields: Record<string, unknown>;
@@ -502,6 +503,9 @@ export class SubmissionService {
     if (schema?.settings?.publicAccess?.allowAnonymousSubmissions === false) {
       throw new Error('This form does not accept anonymous submissions.');
     }
+    if (this.collectAllFields(schema).some(field => field.type === 'file')) {
+      throw new Error('FILE_REFERENCE_INVALID: File fields require authenticated submission and stored uploads.');
+    }
 
     const expiryDate = schema?.settings?.publicAccess?.expiryDate;
     if (expiryDate) {
@@ -639,6 +643,15 @@ export class SubmissionService {
     const { sanitizedFields, detailRows, sanitizedNotes, formulaProvenance } =
       await this.prepareAndValidateSubmission(schema, params.payload);
 
+    const fileKeys = this.collectAllFields(schema).filter(field => field.type === 'file').map(field => field.key);
+    for (const key of fileKeys) {
+      const field = this.collectAllFields(schema).find(item => item.key === key);
+      if (field?.required && (!Array.isArray(sanitizedFields[key]) || (sanitizedFields[key] as unknown[]).length === 0))
+        throw new Error(`FILE_REFERENCE_INVALID: ${key} requires a stored file.`);
+    }
+    await verifyFormFileReferences({ organizationId: params.organizationId, formId: form.id,
+      userId: params.userId, fields: sanitizedFields, fileKeys });
+
     const referenceNumber = this.generateReferenceNumber(schema);
     const workflowPlan = planWorkflowStart({
       schema,
@@ -711,6 +724,8 @@ export class SubmissionService {
     }
 
     // Note: submission.submitted and workflow.started for authenticated submissions are
+    await bindFormFileReferences({ organizationId: params.organizationId, formId: form.id,
+      submissionId: submission.id, fields: sanitizedFields, fileKeys });
     // recorded atomically by create_authenticated_submission and must not be duplicated here.
     return {
       submission,

@@ -227,6 +227,7 @@ export default function FormLibraryPage() {
                         </Link>
                         {Boolean(form.published_version_number) && (
                           <>
+                            <Link className="font-medium text-blue-700 hover:underline" href={`/forms/${form.id}/fill`} title="Fill published form">Fill form</Link>
                             <Link
                               className="font-medium text-slate-600 hover:text-slate-900"
                               href={`/forms/${form.id}/preview`}

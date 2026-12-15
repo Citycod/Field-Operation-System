@@ -15,7 +15,7 @@ export function buildExpenseFormSchema(key: string): FormSchemaV1 {
         { id: 'field_amount', key: 'amount', type: 'currency', currencyCode: 'NGN', label: 'Amount (NGN)', order: 2, required: true },
         { id: 'field_purpose', key: 'purpose', type: 'textarea', label: 'Business purpose', order: 3, required: true, validation: { maxLength: 2000 } },
         { id: 'field_receipt', key: 'receipt', type: 'file', label: 'Receipt', order: 4, required: true,
-          validation: { allowedFileExtensions: ['pdf', 'png', 'jpg', 'jpeg'], maxFileSizeMb: 10 } },
+          validation: { allowedFileExtensions: ['pdf', 'png', 'jpg', 'jpeg'], maxFileSizeMb: 5 } },
       ] },
       { id: 'section_review', key: 'review', title: 'Review', order: 1, columns: 1, fields: [
         { id: 'field_review_note', key: 'review_note', type: 'text', label: 'Approval', order: 0, readOnly: true,

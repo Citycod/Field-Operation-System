@@ -8,7 +8,7 @@ describe('simple expense form', () => {
     expect(validatePublishableSchema(schema).errors).toEqual([]);
     const fields = schema.tabs.flatMap(tab => tab.type === 'form' ? tab.sections.flatMap(section => section.fields) : []);
     expect(fields.find(field => field.key === 'receipt')).toMatchObject({ type: 'file', required: true,
-      validation: { allowedFileExtensions: ['pdf', 'png', 'jpg', 'jpeg'], maxFileSizeMb: 10 } });
+      validation: { allowedFileExtensions: ['pdf', 'png', 'jpg', 'jpeg'], maxFileSizeMb: 5 } });
     expect(fields.find(field => field.key === 'amount')).toMatchObject({ type: 'currency', required: true });
     expect(fields.some(field => field.type === 'calculated')).toBe(false);
   });

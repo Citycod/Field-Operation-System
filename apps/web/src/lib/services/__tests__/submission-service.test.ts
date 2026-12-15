@@ -509,6 +509,19 @@ describe('Authenticated Submissions Service & Repository Suite', () => {
     formRepo.versions.set(formIncidentId, [verIncidentV1]);
   });
 
+  it('rejects metadata-only receipt submissions before persistence', async () => {
+    const version = formRepo.versions.get(formEquipmentId)!.find(item => item.status === 'published')!;
+    const schema = structuredClone(version.schema_jsonb);
+    schema.header.sections[0].fields.push({ id: 'receipt-field', key: 'receipt', label: 'Receipt', type: 'file',
+      order: 3, required: true });
+    version.schema_jsonb = schema;
+    const before = submissionRepo.submissions.size;
+    await expect(service.submitAuthenticatedForm({ userId: adminUser, organizationId: tenantA,
+      formId: formEquipmentId, payload: { fields: { equipment_name: 'Test', receipt: [{ name: 'fake.pdf',
+        type: 'application/pdf', size: 100 }] } } })).rejects.toThrow('FILE_REFERENCE_INVALID');
+    expect(submissionRepo.submissions.size).toBe(before);
+  });
+
   describe('Authentication and Tenant Scoping', () => {
     it('rejects unauthenticated requests or non-members', async () => {
       await expect(
