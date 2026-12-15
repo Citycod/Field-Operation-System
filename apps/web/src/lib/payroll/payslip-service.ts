@@ -25,7 +25,10 @@ export class PayslipService {
       return payrollError('PAYROLL_FORBIDDEN', 'Invalid payroll result scope.');
     const employee = results.filter(row => row.membership_id === employeeMembershipId);
     if (employee.length !== 1) return payrollError('PAYROLL_NOT_FOUND', 'Employee payroll result not found.');
-    return generateFinalizedPayslip(period, employee[0]);
+    const snapshot = employee[0].input_snapshot as Record<string, unknown> | null;
+    const employer = snapshot?.employer as Record<string, unknown> | undefined;
+    const testRecord = typeof employer?.name === 'string' && employer.name.startsWith('TEST ');
+    return generateFinalizedPayslip(period, employee[0], testRecord);
   }
 }
 
@@ -46,7 +49,7 @@ export function generateFinalizedPayslip(period: PayrollPeriodRow, result: Payro
       (snapshot.statutory as Record<string, unknown>).status !== 'calculated')
     return payrollError('PAYROLL_NOT_READY', 'Verified statutory result snapshot is missing.');
   return simplePdf([
-    sample ? 'SAMPLE PAYSLIP - TEST FIGURES' : 'PAYSLIP - FINALIZED PAYROLL',
+    sample ? 'TEST - NOT FOR PAYMENT' : 'PAYSLIP - FINALIZED PAYROLL',
     `Organization: ${period.organization_id}`,
     `Employee membership: ${result.membership_id}`,
     `Pay period: ${period.starts_on} to ${period.ends_on}`,

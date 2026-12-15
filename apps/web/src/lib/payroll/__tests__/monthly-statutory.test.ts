@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import Decimal from 'decimal.js';
 import type { DecimalCalculationPolicy } from '@field/form-engine';
 import type { PayrollPeriodRow, PayrollResultRow } from '@field/types';
 import type { PayrollDraftResult } from '../contracts';
@@ -26,6 +27,34 @@ function run(overrides: Partial<MonthlyStatutoryEmployeeInput> = {}, rulesOverri
 }
 
 describe('monthly statutory payroll pipeline', () => {
+  it('calculates the three owner-provided January TEST salaries with the explicit annualized rule', () => {
+    const january = { ...period, id: 'TEST-january', starts_on: '2026-01-01', ends_on: '2026-01-31' } as PayrollPeriodRow;
+    const testRules: MonthlyEmployeeStatutoryRules = { paye: { ...rules.paye, jurisdiction: 'NG-TEST-2026', taxable_component_keys: ['basic_salary', 'housing', 'transport'], config: {
+      ...rules.paye.config, bands: [
+        { from: '0', to: '800000', rate_percent: '0' }, { from: '800000', to: '3000000', rate_percent: '15' },
+        { from: '3000000', to: '12000000', rate_percent: '18' }, { from: '12000000', to: '25000000', rate_percent: '21' },
+        { from: '25000000', to: '50000000', rate_percent: '23' }, { from: '50000000', to: null, rate_percent: '25' },
+      ], withholding_method: 'annualized_current_period',
+    } }, pension: { ...rules.pension, jurisdiction: 'NG-TEST-2026', config: { ...rules.pension.config, pensionable_component_keys: ['basic_salary', 'housing', 'transport'] } } };
+    const salaries = [
+      { name: 'A', basic: '60000', housing: '20000', transport: '10000', pension: '7200.00', paye: '2420.00', net: '80380.00' },
+      { name: 'B', basic: '300000', housing: '100000', transport: '50000', pension: '36000.00', paye: '57020.00', net: '356980.00' },
+      { name: 'C', basic: '1500000', housing: '600000', transport: '400000', pension: '200000.00', paye: '439833.33', net: '1860166.67' },
+    ];
+    const drafts = salaries.map(row => ({ membership_id: `TEST-${row.name}`, compensation_id: `TEST-comp-${row.name}`,
+      input_snapshot: { profile: { basic_salary: row.basic, allowances: [{ key: 'housing', label: 'Housing', amount: row.housing }, { key: 'transport', label: 'Transport', amount: row.transport }] } },
+      breakdown: { basic: row.basic, allowances: new Decimal(row.housing).plus(row.transport).toString(), gross: new Decimal(row.basic).plus(row.housing).plus(row.transport).toString(), deductions: '0', employer_contributions: '0', draft_taxable: new Decimal(row.basic).plus(row.housing).plus(row.transport).toString(), draft_net: new Decimal(row.basic).plus(row.housing).plus(row.transport).toString(), employer_cost: new Decimal(row.basic).plus(row.housing).plus(row.transport).toString() },
+    })) as PayrollDraftResult[];
+    const policies = Object.fromEntries(salaries.map(row => [`TEST-${row.name}`, { ...input, tax_jurisdiction: 'NG-TEST-2026', pension_jurisdiction: 'NG-TEST-2026', current_reliefs: { ...reliefs, pension_employee_actual: row.pension, other_claims_evidence_verified: true }, opening_ytd: { gross_emoluments: '0', reliefs: { ...reliefs }, paye_withheld: '0', source_period_id: null, opening_evidence_reference: 'TEST verified zero opening YTD' } }]));
+    const perEmployeeRules = Object.fromEntries(salaries.map(row => [`TEST-${row.name}`, testRules]));
+    const result = calculateMonthlyStatutoryPayroll({ period: january, draftResults: drafts, policies, rules: perEmployeeRules, calculationPolicy: policy, snapshotHash: () => 'a'.repeat(64) });
+    for (const row of salaries) {
+      const actual = result.results.find(item => item.membership_id === `TEST-${row.name}`)!;
+      expect(actual.breakdown.employee_pension).toBe(row.pension);
+      expect(actual.breakdown.paye).toBe(row.paye);
+      expect(actual.breakdown.net_pay).toBe(row.net);
+    }
+  });
   it('reconciles cumulative PAYE, pension, net pay, employer cost and the employee audit snapshot', () => {
     const result = run();
     expect(result.results[0].breakdown.paye).toBe('13600.00');
@@ -44,8 +73,8 @@ describe('monthly statutory payroll pipeline', () => {
     expect(() => run({}, { ...rules, pension: { ...rules.pension, effective_to: '2026-01-31' } })).toThrow(/approved pension rule/i);
     expect(() => run({}, { ...rules, paye: { ...rules.paye, taxable_component_keys: ['basic_salary'], excluded_component_keys: [] } })).toThrow(/classify earning component/i);
   });
-  it('rejects unsupported withholding methods and unresolved cumulative refunds', () => {
-    expect(() => run({}, { ...rules, paye: { ...rules.paye, config: { ...rules.paye.config, withholding_method: 'annualized_current_period' } } })).toThrow(/monthly withholding method/i);
+  it('rejects annualized withholding outside its verified January opening and unresolved cumulative refunds', () => {
+    expect(() => run({}, { ...rules, paye: { ...rules.paye, config: { ...rules.paye.config, withholding_method: 'annualized_current_period' } } })).toThrow(/only for January with independently verified zero opening YTD/i);
     expect(() => run({ opening_ytd: { ...input.opening_ytd!, gross_emoluments: '1000000', paye_withheld: '400000' } })).toThrow(/refund\/credit treatment/i);
   });
   it('derives YTD from the latest approved statutory result and rejects duplicate or foreign sources', () => {

@@ -255,7 +255,7 @@ export function calculateMonthlyStatutoryPayroll(params: {
     const pension = employeeRules.pension;
     validatePeriodRule(paye, period, 'paye', policy.tax_jurisdiction);
     validatePeriodRule(pension, period, 'pension', pension.jurisdiction);
-    if (paye.config.withholding_method !== 'cumulative_annual_liability') fail('The approved PAYE rule uses a monthly withholding method this implementation does not support.');
+    if (!['cumulative_annual_liability', 'annualized_current_period'].includes(paye.config.withholding_method)) fail('The approved PAYE rule uses a monthly withholding method this implementation does not support.');
     const snapshotInput = draft.input_snapshot as Record<string, unknown>;
     const profile = snapshotInput.profile as Record<string, unknown>;
     if (!profile || typeof profile !== 'object') fail('The stored employee compensation snapshot is incomplete.');
@@ -269,12 +269,18 @@ export function calculateMonthlyStatutoryPayroll(params: {
     const otherReliefKeys = reliefKeys.filter((key) => key !== 'annual_rent_paid');
     if (otherReliefKeys.some((key) => compareDecimalInputs(decimal(policy.current_reliefs[key], `Current ${key}`), '0') > 0) && policy.current_reliefs.other_claims_evidence_verified !== true) fail('Current-period relief claims require documented verification.');
     if (compareDecimalInputs(policy.current_reliefs.annual_rent_paid, '0') > 0 && policy.current_reliefs.rent_claim_evidence_verified !== true) fail('Current-period rent claims require documented verification.');
+    const annualizedJanuary = paye.config.withholding_method === 'annualized_current_period';
+    if (annualizedJanuary && (period.starts_on.slice(5, 7) !== '01' || compareDecimalInputs(ytd.gross_emoluments, '0') !== 0 || compareDecimalInputs(ytd.paye_withheld, '0') !== 0 || reliefKeys.some(key => compareDecimalInputs(ytd.reliefs[key], '0') !== 0))) {
+      fail('Annualized current-period withholding is supported only for January with independently verified zero opening YTD.');
+    }
+    const annualGross = annualizedJanuary ? evaluateAdvancedExpression(`${taxableCurrent} * 12`, () => undefined, paye.rounding_policy) : cumulativeGross;
+    const annualReliefs = annualizedJanuary ? { ...cumulativeReliefs, ...Object.fromEntries(reliefKeys.map(key => [key, evaluateAdvancedExpression(`${policy.current_reliefs[key]} * 12`, () => undefined, paye.rounding_policy)])) } : cumulativeReliefs;
     const annual = calculateAnnualPaye(paye, {
       assessment_year: Number(period.starts_on.slice(0, 4)), effective_date: period.starts_on,
-      annual_gross_emoluments: cumulativeGross, reliefs: cumulativeReliefs,
+      annual_gross_emoluments: annualGross, reliefs: annualReliefs,
     });
     const priorPaye = decimal(ytd.paye_withheld, 'Prior PAYE withheld');
-    const currentPaye = subtract(annual.annual_paye, priorPaye, paye.rounding_policy);
+    const currentPaye = annualizedJanuary ? evaluateAdvancedExpression(`${annual.annual_paye} / 12`, () => undefined, paye.rounding_policy) : subtract(annual.annual_paye, priorPaye, paye.rounding_policy);
     if (compareDecimalInputs(currentPaye, '0') < 0 && paye.config.negative_tax_adjustment !== 'refund_in_current_period') {
       fail('Cumulative PAYE is below tax already withheld. An approved refund/credit treatment is required.');
     }
@@ -305,7 +311,7 @@ export function calculateMonthlyStatutoryPayroll(params: {
         prior_paye_withheld: priorPaye,
         current_period_withholding: currentPaye,
         negative_tax_adjustment: paye.config.negative_tax_adjustment ?? null,
-        cumulative_paye_withheld: annual.annual_paye,
+        cumulative_paye_withheld: annualizedJanuary ? currentPaye : annual.annual_paye,
         source_period_id: ytd.source_period_id,
         opening_evidence_reference: ytd.opening_evidence_reference,
         current_relief_evidence_reference: policy.relief_evidence_reference,

@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticatedSubmissionService } from "@/lib/services/server-form-service";
+import { authenticatedFormService } from "@/lib/services/server-form-service";
+import { authenticatedPayrollService } from "@/lib/services/server-payroll-service";
+import { submitPayrollProfileForm } from "@/lib/payroll/submit-payroll-form";
 import { submissionApiError } from "@/lib/forms/api-response";
 import type {
   SubmissionSortField,
@@ -131,6 +134,18 @@ export async function POST(
     }
 
     const { userId, service } = await authenticatedSubmissionService();
+    const { userId: formUserId, service: forms } = await authenticatedFormService();
+    if (formUserId !== userId) throw new Error('AUTHENTICATION_REQUIRED');
+    const authorized = await forms.authorizeFormAction({ userId, organizationId, formId: formId.trim(), action: 'create_submission' });
+    const payrollForm = authorized.form.key.startsWith('payroll_profile_');
+    let payroll: Awaited<ReturnType<typeof authenticatedPayrollService>> | null = null;
+    if (payrollForm) {
+      payroll = await authenticatedPayrollService();
+      if (payroll.userId !== userId) throw new Error('AUTHENTICATION_REQUIRED');
+      return NextResponse.json(await submitPayrollProfileForm({ userId, organizationId, formId: formId.trim(),
+        fields: body?.fields && typeof body.fields === 'object' ? body.fields : {},
+        forms, submissions: service, payroll: payroll.service }), { status: 201 });
+    }
     const result = await service.submitAuthenticatedForm({
       userId,
       organizationId,

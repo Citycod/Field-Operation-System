@@ -55,4 +55,12 @@ describe('finalized payslip', () => {
     rows = [{ ...result, organization_id: 'foreign-org' }];
     await expect(service.generate('employee-user', org, period.id, employee)).rejects.toThrow('PAYROLL_FORBIDDEN');
   });
+  it('labels finalized TEST company payslips as not for payment', async () => {
+    const repo = { getPeriod: async () => period, listResults: async () => [{ ...result, input_snapshot: {
+      ...(result.input_snapshot as Record<string, unknown>), employer: { name: 'TEST Payroll 2026 Isolated' },
+    } }] } as unknown as PayrollRepository;
+    const memberships = { findUserMembershipInOrg: async () => ({ id: employee, organization_id: org, status: 'active', role_key: 'employee' }) } as unknown as MembershipRepository;
+    const pdf = await new PayslipService(repo, memberships).generate('employee-user', org, period.id, employee);
+    expect(Buffer.from(pdf).toString('latin1')).toContain('TEST - NOT FOR PAYMENT');
+  });
 });
