@@ -1,6 +1,7 @@
 "use client";
 import React, {
   useId,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -25,7 +26,7 @@ import {
 } from "./model";
 import { FieldControl } from "./fields";
 import { DetailsTab, NotesTab, DocumentsTab } from "./tabs";
-import { evaluateRendererCalculations } from './calculation-state';
+import { evaluateRendererCalculations, evaluateRendererCalculationsAsync } from './calculation-state';
 
 export function FormRenderer(props: FormRendererProps) {
   const inspected = useMemo(() => inspectSchema(props.schema), [props.schema]);
@@ -83,14 +84,27 @@ function ValidForm({
   const decimalInputs = allSchemaFields.some(field => field.type === 'calculated' && !!field.calculationConfig.execution);
 
   // Settle input-changing rules and the shared calculation graph as one state.
-  const { calculations: calcResult, ruleEffects } = useMemo(
+  const { calculations: calcResult, ruleEffects: syncRuleEffects } = useMemo(
     () => evaluateRendererCalculations(schema, rawValue, allSchemaFields),
     [schema, rawValue.fields, rawValue.details, allSchemaFields],
   );
+  const hasCode = schema.formulaPins?.some(pin => pin.versions.some(version => version.engineVersion === 'quickjs-v1')) ?? false;
+  const [asyncResult, setAsyncResult] = useState<ReturnType<typeof evaluateRendererCalculations> | null>(null);
+  useEffect(() => {
+    if (!hasCode || !props.runCode) return;
+    let current = true;
+    setAsyncResult(null);
+    void evaluateRendererCalculationsAsync(schema, rawValue, allSchemaFields, props.runCode)
+      .then(next => { if (current) setAsyncResult(next); })
+      .catch(error => { if (current) setAsyncResult({ calculations: { ...calcResult, errors: [{ code: 'CALCULATION', path: 'calculations', message: error instanceof Error ? error.message : 'Code calculation failed.' }] }, ruleEffects: syncRuleEffects }); });
+    return () => { current = false; };
+  }, [schema, rawValue.fields, rawValue.details, allSchemaFields, hasCode, props.runCode]);
+  const effective = hasCode && asyncResult ? asyncResult.calculations : calcResult;
+  const ruleEffects = hasCode && asyncResult ? asyncResult.ruleEffects : syncRuleEffects;
   const value: RendererValue = {
     ...rawValue,
-    fields: calcResult.fields as RendererValue['fields'],
-    details: calcResult.details as RendererValue['details'],
+    fields: effective.fields as RendererValue['fields'],
+    details: effective.details as RendererValue['details'],
   };
 
   const tabs = ordered(schema.tabs);

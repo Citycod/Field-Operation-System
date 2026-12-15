@@ -52,6 +52,7 @@ export interface FormRendererProps {
   onSubmit?: (value: RendererValue) => void;
   /** Preview never invokes onSubmit. This callback is explicitly local/testing. */
   onPreview?: (value: RendererValue) => void;
+  runCode?: (request: import('@field/form-engine').CodeCalculationRequest) => Promise<string | boolean>;
   lookupProvider?: LookupProvider;
   noteAuthor?: string;
 }

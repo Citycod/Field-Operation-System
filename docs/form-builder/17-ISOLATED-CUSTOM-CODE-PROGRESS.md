@@ -8,7 +8,7 @@ Date: 2026-12-15
 - Added a fresh QuickJS runtime per request, created inside a separate Node worker thread. QuickJS has a 16 MiB runtime memory limit and 512 KiB VM stack limit. A worker timer terminates execution after 1 second; the VM also interrupts at 850 ms. The Node worker has separate memory and stack limits.
 - User code receives only JSON inputs. The QuickJS context does not receive host callbacks, environment variables, network APIs, or database clients. Script-visible `eval`, `Function`, and constructor access paths are disabled. `process.env` access throws. A trusted `Decimal` implementation is loaded inside QuickJS; decimal values pass as strings.
 - JavaScript and TypeScript can be authored and tested from Formula Library. TypeScript is transpiled before draft persistence; source and compiled JavaScript are stored and hash checked in the existing versioned `formula_versions.snapshot_jsonb` contract with a `quickjs-v1` engine marker. Existing tenant and author permissions apply. This uses the existing generic storage; no migration was added.
-- Code formula versions are excluded from the synchronous expression formula picker because they are not yet integrated into schema calculation execution.
+- Published code versions can now be selected for calculated fields. Builder preview uses the isolated worker through an authenticated, version checked endpoint. Authoritative submission uses the same dependency graph and worker execution, ignores client totals, rounds decimal outputs to the pinned policy, and rejects script failures before persistence.
 
 ## Focused verification
 
@@ -34,8 +34,7 @@ The FormulaLibraryService suite was attempted with the repository Vitest config 
 
 ## Not complete / blockers
 
-- The Builder does not yet bind a code version to a calculated field or expose field/variable input mapping for code. Formula Library code authoring and testing are available; execution as a form calculation is intentionally not enabled.
-- Submission and renderer calculation engines are synchronous. A killable worker is asynchronous. Integrating code into submissions and preview requires a shared asynchronous dependency evaluator so code outputs and downstream formulas use the same ordering and semantics. No client-only or payroll-specific bypass was added.
+- The generic renderer needs a host `runCode` callback for code formulas. The Builder provides it. Other standalone renderer hosts have not all been wired for live client-side code previews; server submission remains authoritative.
 - Payroll finalization remains blocked by `PayrollService`: it rejects review/approval/finalization until approved statutory rules and an authorized existing workflow binding are present. This implementation did not bypass that guard, add tax rates, or modify hosted payroll data.
 - No submit → approve → finalize → payslip proof was produced. No browser screenshots, live test-company proof, migration, or deployment were performed.
 - Expense and contract flows were not changed in this implementation slice.

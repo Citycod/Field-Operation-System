@@ -10,7 +10,7 @@ import type { FormulaAccessRow, FormulaVersionRow } from '@field/types';
 import type { MembershipRepository } from '../repositories/membership-repository';
 import type { FormulaRepository } from '../repositories/formula-repository';
 import { hasPermission } from '../permissions/permissions';
-import { compileCustomCode, executeCustomCode, type CustomCodeLanguage, type CustomCodeOutputType } from './custom-code-service';
+import { compileCustomCode, executeCustomCode, executePinnedCode, type CustomCodeLanguage, type CustomCodeOutputType } from './custom-code-service';
 
 export type FormulaDraftContent = Pick<FormulaVersionSnapshot, 'expression' | 'parameters' | 'output' | 'dependencies'> & { code?: string; codeLanguage?: 'javascript' | 'typescript' };
 
@@ -102,6 +102,13 @@ export class FormulaLibraryService {
   async testCustomCode(userId: string, organizationId: string, source: string, language: CustomCodeLanguage, inputs: Record<string, unknown>, outputType: CustomCodeOutputType) {
     await this.authorize(userId, organizationId, 'formulas.author');
     return executeCustomCode(source, language, inputs, outputType);
+  }
+
+  async testPinnedCode(userId: string, organizationId: string, versionId: string, inputs: Record<string, unknown>) {
+    await this.authorize(userId, organizationId, 'formulas.author');
+    const row = await this.repository.getVersion(organizationId, versionId);
+    if (!row || !['published', 'archived'].includes(row.status) || row.revoked_at) throw new Error('FORMULA_UNAVAILABLE: Published code version is unavailable.');
+    return { value: await executePinnedCode({ version: assertSnapshot(row), inputs }) };
   }
 
   private async canUseFormula(organizationId: string, formulaId: string, role: string) {
@@ -232,7 +239,7 @@ export class FormulaLibraryService {
     const formulas = await this.list(userId, organizationId);
     return (await Promise.all(formulas.map(async formula => ({
       formula,
-      versions: (await this.repository.listVersions(organizationId, formula.id)).filter(v => v.status === 'published' && !v.revoked_at && assertSnapshot(v).engineVersion === 'expression-v2'),
+      versions: (await this.repository.listVersions(organizationId, formula.id)).filter(v => v.status === 'published' && !v.revoked_at),
     })))).filter(item => item.versions.length);
   }
 

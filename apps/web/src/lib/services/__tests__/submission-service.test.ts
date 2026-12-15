@@ -20,6 +20,7 @@ import type { OrganizationMembership, PlatformRole, RecordAuditEventInput } from
 import { createDefaultFlowWorkflow, type FormSchemaV1 } from '@field/form-engine';
 import type { FormulaRepository } from '../../repositories/formula-repository';
 import { hashFormulaSnapshot } from '../formula-library-service';
+import { compileCustomCode } from '../custom-code-service';
 
 class MockMembershipRepository implements MembershipRepository {
   private memberships = new Map<string, { role_key: PlatformRole; status: 'active' | 'invited' | 'disabled' }>();
@@ -958,6 +959,50 @@ describe('Authenticated Submissions Service & Repository Suite', () => {
     revoked = true;
     await expect(guarded.submitPublicForm('equipment_inspection', { fields: { equipment_name: 'Synthetic', rating: '0.10' } })).rejects.toThrow('FORMULA_UNAVAILABLE');
     expect(submissionRepo.submissions.size).toBe(1);
+  });
+
+  it.each(['javascript', 'typescript'] as const)('recomputes a %s code field before submission persistence', async language => {
+    const schema = structuredClone(equipmentSchemaV1);
+    const policy = { id: 'code-test', scale: 2, significantDigits: 40, rounding: 'half-even' as const, roundingStage: 'result' as const };
+    const code = language === 'typescript'
+      ? 'function calculate(input: { amount: string }): string { return new Decimal(input.amount).times("2").toString(); }'
+      : 'function calculate(input) { return new Decimal(input.amount).times("2").toString(); }';
+    const base = { id: `code-${language}`, formulaId: `formula-${language}`, version: 1, engineVersion: 'quickjs-v1' as const,
+      expression: '', code, codeLanguage: language, compiledCode: compileCustomCode(code, language),
+      parameters: [{ key: 'amount', type: 'decimal' as const, required: true }], output: { type: 'decimal' as const, policy, roundingScope: 'form-result' as const }, dependencies: [] };
+    const snapshot = { ...base, contentHash: hashFormulaSnapshot(base) };
+    schema.formulaPins = [{ rootVersionId: base.id, versions: [snapshot] }];
+    schema.header.sections[0].fields.push({ id: 'f_code_total', key: 'code_total', label: 'Code total', type: 'calculated', order: 2,
+      calculationConfig: { operation: 'custom', execution: { version: 2, language: 'reusable', formulaVersionId: base.id,
+        inputs: { amount: { kind: 'reference', ref: 'fields.rating' } }, policy } } });
+    formRepo.versions.get(formEquipmentId)!.find(v => v.id === formVersionEquipmentV2)!.schema_jsonb = schema;
+    const formulaRepo = { getVersion: async (organizationId: string, versionId: string) => organizationId === tenantA && versionId === base.id
+      ? { id: base.id, formula_id: base.formulaId, version_number: 1, status: 'published', revoked_at: null, snapshot_jsonb: snapshot } : null } as FormulaRepository;
+    const guarded = new SubmissionService(formRepo, submissionRepo, membershipRepo, undefined, undefined, formulaRepo);
+    const result = await guarded.submitAuthenticatedForm({ userId: adminUser, organizationId: tenantA, formId: formEquipmentId,
+      payload: { fields: { equipment_name: 'Synthetic', rating: '0.15', code_total: '999' } } });
+    const stored = await submissionRepo.getSubmissionById(result.submission.id, tenantA);
+    expect((stored!.data_jsonb.fields as Record<string, unknown>).code_total).toBe('0.30');
+  });
+
+  it('blocks submission when a pinned script fails', async () => {
+    const schema = structuredClone(equipmentSchemaV1);
+    const policy = { id: 'code-test', scale: 2, significantDigits: 40, rounding: 'half-even' as const, roundingStage: 'result' as const };
+    const code = 'function calculate() { throw new Error("Script failed"); }';
+    const base = { id: 'code-fail', formulaId: 'formula-fail', version: 1, engineVersion: 'quickjs-v1' as const,
+      expression: '', code, codeLanguage: 'javascript' as const, compiledCode: compileCustomCode(code, 'javascript'),
+      parameters: [], output: { type: 'decimal' as const, policy, roundingScope: 'form-result' as const }, dependencies: [] };
+    const snapshot = { ...base, contentHash: hashFormulaSnapshot(base) };
+    schema.formulaPins = [{ rootVersionId: base.id, versions: [snapshot] }];
+    schema.header.sections[0].fields.push({ id: 'f_code_total', key: 'code_total', label: 'Code total', type: 'calculated', order: 2,
+      calculationConfig: { operation: 'custom', execution: { version: 2, language: 'reusable', formulaVersionId: base.id, inputs: {}, policy } } });
+    formRepo.versions.get(formEquipmentId)!.find(v => v.id === formVersionEquipmentV2)!.schema_jsonb = schema;
+    const formulaRepo = { getVersion: async () => ({ id: base.id, formula_id: base.formulaId, version_number: 1, status: 'published', revoked_at: null, snapshot_jsonb: snapshot }) } as unknown as FormulaRepository;
+    const guarded = new SubmissionService(formRepo, submissionRepo, membershipRepo, undefined, undefined, formulaRepo);
+    const before = submissionRepo.submissions.size;
+    await expect(guarded.submitAuthenticatedForm({ userId: adminUser, organizationId: tenantA, formId: formEquipmentId,
+      payload: { fields: { equipment_name: 'Synthetic', rating: '1' } } })).rejects.toThrow(/Script failed/);
+    expect(submissionRepo.submissions.size).toBe(before);
   });
 
   describe('V-02 authoritative conditional validation', () => {

@@ -46,7 +46,7 @@ const memberships = { findUserMembershipInOrg: async (id: string, o: string) => 
   ? { status: 'active', role_key: id === admin ? 'business_admin' : 'manager' } : null } as MembershipRepository;
 
 describe('tenant formula library', () => {
-  it('compiles, versions, tests and publishes an isolated TypeScript formula without making it a form runtime yet', async () => {
+  it('compiles, versions, tests and publishes an isolated TypeScript formula for form use', async () => {
     const repo = new MemoryFormulaRepository();
     const service = new FormulaLibraryService(repo, memberships);
     const created = await service.create(admin, org, 'Script tax draft', 'Tenant authored sample only', {
@@ -64,7 +64,7 @@ describe('tenant formula library', () => {
     await service.publish(admin, org, created.version.id);
     const published = await service.detail(admin, org, created.formula.id);
     expect(published.versions[0].snapshot_jsonb as unknown as FormulaVersionSnapshot).toMatchObject({ engineVersion: 'quickjs-v1', codeLanguage: 'typescript' });
-    expect(await service.selectableVersions(admin, org)).toEqual([]);
+    expect((await service.selectableVersions(admin, org))[0].versions[0].id).toBe(created.version.id);
   });
 
   it('publishes immutable version pins, preserves archived pins, and blocks revoked versions', async () => {

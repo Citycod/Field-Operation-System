@@ -27,6 +27,11 @@ try {
   const context = runtime.newContext();
   try {
     unwrap(context, context.evalCode(decimalSource, 'decimal.js trusted runtime library'));
+    if (workerData.policy) {
+      const mode = { 'half-up': 4, 'half-even': 6, down: 1, floor: 3, ceil: 2 }[workerData.policy.rounding];
+      if (!Number.isInteger(workerData.policy.significantDigits) || mode === undefined) throw new Error('Invalid decimal policy.');
+      unwrap(context, context.evalCode(`Decimal.set({ precision: ${workerData.policy.significantDigits}, rounding: ${mode} });`));
+    }
     unwrap(context, context.evalCode('Object.prototype.constructor = undefined; Function.prototype.constructor = undefined; globalThis.eval = undefined; globalThis.Function = undefined; globalThis.process = undefined; globalThis.require = undefined; globalThis.fetch = undefined; globalThis.XMLHttpRequest = undefined; globalThis.WebSocket = undefined;'));
     unwrap(context, context.evalCode(`globalThis.__input = JSON.parse(${JSON.stringify(workerData.input)});`));
     unwrap(context, context.evalCode(workerData.code, 'user-calculation.js'));

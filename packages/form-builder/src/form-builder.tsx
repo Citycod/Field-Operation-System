@@ -1,4 +1,5 @@
 "use client";
+import { runCodePreview } from './code-preview';
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -1680,6 +1681,7 @@ export function FormBuilder({
                     <FormRenderer
                       schema={schema}
                       mode="preview"
+                      runCode={request => runCodePreview(organizationId, request)}
                       lookupProvider={lookupProvider ?? (async () => [])}
                     />
                   </aside>
@@ -2022,6 +2024,7 @@ export function FormBuilder({
             <FormRenderer
               schema={schema}
               mode="preview"
+              runCode={request => runCodePreview(organizationId, request)}
               lookupProvider={lookupProvider ?? (async () => [])}
             />
           </div>

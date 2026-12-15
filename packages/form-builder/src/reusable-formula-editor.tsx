@@ -91,9 +91,20 @@ export function ReusableFormulaEditor({ schema, field, organizationId, onReusabl
     setTest(null);
   }
 
-  function testFormula() {
+  async function testFormula() {
     if (!pin || !execution) return;
     try {
+      if (root?.engineVersion === 'quickjs-v1') {
+        const inputs = Object.fromEntries(root.parameters.map(parameter => {
+          const binding = execution.inputs[parameter.key];
+          return [parameter.key, binding?.kind === 'constant' ? binding.value : binding?.kind === 'reference' ? samples[binding.ref] : parameter.defaultValue];
+        }).filter(([, value]) => value !== undefined));
+        const response = await fetch('/api/formulas/test-code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ organizationId, versionId: root.id, inputs }) });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error ?? 'Code formula test failed.');
+        setTest({ output: data.value });
+        return;
+      }
       const output = evaluatePinnedFormula(pin, execution.inputs, ref => samples[ref]);
       setTest({ output });
     } catch (err) { setTest({ error: err instanceof Error ? err.message : 'Formula test failed.' }); }
@@ -144,7 +155,7 @@ export function ReusableFormulaEditor({ schema, field, organizationId, onReusabl
         {[...new Set(Object.values(execution.inputs).filter(binding => binding.kind === 'reference').map(binding => (binding as Extract<FormulaBinding, { kind: 'reference' }>).ref))].map(ref => {
           return <label key={ref}>{ref}<input aria-label={`Sample ${ref}`} value={samples[ref] ?? ''} onChange={event => setSamples({ ...samples, [ref]: event.target.value })} /></label>;
         })}
-        <button type="button" onClick={testFormula}>Run test</button>
+        <button type="button" onClick={() => void testFormula()}>Run test</button>
         {test?.error && <p role="alert">{test.error}</p>}
         {test?.output !== undefined && <output>Calculated output: {String(test.output)}</output>}
       </div>

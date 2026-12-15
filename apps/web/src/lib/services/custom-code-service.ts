@@ -1,5 +1,8 @@
 import { Worker } from 'node:worker_threads';
 import ts from 'typescript';
+import Decimal from 'decimal.js';
+import type { CodeCalculationRequest } from '@field/form-engine';
+import { validateDecimalPolicy, type DecimalCalculationPolicy } from '@field/form-engine';
 
 export type CustomCodeLanguage = 'javascript' | 'typescript';
 export interface CustomCodeResult { value: unknown; durationMs: number; }
@@ -33,14 +36,15 @@ export function compileCustomCode(source: string, language: CustomCodeLanguage):
 }
 
 /** Each invocation receives a fresh QuickJS runtime in a separate worker. */
-export async function executeCustomCode(source: string, language: CustomCodeLanguage, inputs: Record<string, unknown>, outputType?: CustomCodeOutputType): Promise<CustomCodeResult> {
+export async function executeCustomCode(source: string, language: CustomCodeLanguage, inputs: Record<string, unknown>, outputType?: CustomCodeOutputType, policy?: DecimalCalculationPolicy): Promise<CustomCodeResult> {
+  if (policy) validateDecimalPolicy(policy);
   const code = compileCustomCode(source, language);
   const input = JSON.stringify(inputs);
   if (input === undefined || Buffer.byteLength(input) > MAX_INPUT_BYTES) throw new Error('Custom code inputs must be JSON under 64 KB.');
   const started = Date.now();
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./quickjs-worker.mjs', import.meta.url), {
-      workerData: { code, input, memoryLimitBytes: MEMORY_LIMIT_BYTES },
+      workerData: { code, input, memoryLimitBytes: MEMORY_LIMIT_BYTES, policy: policy ? { significantDigits: policy.significantDigits, rounding: policy.rounding } : null },
       resourceLimits: { maxOldGenerationSizeMb: 32, maxYoungGenerationSizeMb: 8, stackSizeMb: 4 },
     });
     let settled = false;
@@ -68,4 +72,19 @@ export async function executeCustomCode(source: string, language: CustomCodeLang
     worker.once('error', error => finish(new Error(`Custom code worker failed: ${error.message}`)));
     worker.once('exit', code => { if (!settled && code !== 0) finish(new Error(`Custom code worker exited with code ${code}.`)); });
   });
+}
+
+export async function executePinnedCode(request: CodeCalculationRequest): Promise<string | boolean> {
+  const { version, inputs } = request;
+  if (version.engineVersion !== 'quickjs-v1' || !version.compiledCode) throw new Error('Pinned code formula is invalid.');
+  for (const parameter of version.parameters) {
+    const value = inputs[parameter.key];
+    if (parameter.required && (value === undefined || value === null || value === '')) throw new Error(`Missing required code input ${parameter.key}.`);
+    if (value !== undefined && (parameter.type === 'decimal' ? typeof value !== 'string' || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) : typeof value !== parameter.type)) throw new Error(`Invalid code input ${parameter.key}.`);
+  }
+  const output = (await executeCustomCode(version.compiledCode, 'javascript', inputs, version.output.type, version.output.policy)).value;
+  if (version.output.type !== 'decimal') return output as string | boolean;
+  const policy = version.output.policy;
+  const rounding = { 'half-up': Decimal.ROUND_HALF_UP, 'half-even': Decimal.ROUND_HALF_EVEN, down: Decimal.ROUND_DOWN, floor: Decimal.ROUND_FLOOR, ceil: Decimal.ROUND_CEIL }[policy.rounding];
+  return new Decimal(output as string).toFixed(policy.scale, rounding);
 }

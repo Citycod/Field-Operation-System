@@ -21,12 +21,14 @@ import {
   FormSchemaV1,
   evaluateRules,
   evaluateSchemaCalculations,
+  evaluateSchemaCalculationsAsync,
   FieldDefinition,
   DetailsTabDefinition,
   schemaReusableFormulaVersionIds,
 } from '@field/form-engine';
 import type { FormulaRepository } from '../repositories/formula-repository';
 import { verifyPublishedFormulaPins } from './formula-library-service';
+import { executePinnedCode } from './custom-code-service';
 
 export interface SubmitFormPayload {
   fields: Record<string, unknown>;
@@ -381,7 +383,7 @@ export class SubmissionService {
     return { errors, detailRows, detailsForCalc };
   }
 
-  private prepareAndValidateSubmission(
+  private async prepareAndValidateSubmission(
     schema: FormSchemaV1,
     payload: SubmitFormPayload,
   ) {
@@ -404,10 +406,10 @@ export class SubmissionService {
     }
 
     // Recompute calculated fields strictly server-side from validated values
-    const calcResult = evaluateSchemaCalculations(schema, {
+    const calcResult = await evaluateSchemaCalculationsAsync(schema, {
       fields: sanitizedFields,
       details: Object.fromEntries(Object.entries(detailsForCalc).map(([key, rows]) => [key, rows.map((values, index) => ({ id: String(index), values }))])),
-    });
+    }, executePinnedCode);
     if (calcResult.errors.length) {
       throw new Error(`Submission validation failed: ${calcResult.errors.map(issue => `${issue.path}: ${issue.message}`).join('; ')}`);
     }
@@ -511,7 +513,7 @@ export class SubmissionService {
 
     await this.verifyFormulaPins(form.organization_id, schema);
     const { sanitizedFields, detailRows, sanitizedNotes, formulaProvenance } =
-      this.prepareAndValidateSubmission(schema, payload);
+      await this.prepareAndValidateSubmission(schema, payload);
 
     const referenceNumber = this.generateReferenceNumber(schema);
     const workflowPlan = this.approvalRepository
@@ -635,7 +637,7 @@ export class SubmissionService {
 
     await this.verifyFormulaPins(params.organizationId, schema);
     const { sanitizedFields, detailRows, sanitizedNotes, formulaProvenance } =
-      this.prepareAndValidateSubmission(schema, params.payload);
+      await this.prepareAndValidateSubmission(schema, params.payload);
 
     const referenceNumber = this.generateReferenceNumber(schema);
     const workflowPlan = planWorkflowStart({
@@ -766,7 +768,7 @@ export class SubmissionService {
     const schema = formVersion.schema_jsonb;
     await this.verifyFormulaPins(params.organizationId, schema);
     const { sanitizedFields, detailRows, sanitizedNotes, formulaProvenance } =
-      this.prepareAndValidateSubmission(schema, params.payload);
+      await this.prepareAndValidateSubmission(schema, params.payload);
 
     const workflowPlan = planWorkflowStart({
       schema,

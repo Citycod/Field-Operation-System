@@ -9,7 +9,7 @@ Updated 15 December 2026. The owner approved one hosted migration after a verifi
 | Payslip PDF | Partial | Server route and service generate a PDF only from an authorized employee's reconciled finalized result. Focused tests pass and a dummy sample PDF exists. Real browser and live finalized record remain unverified. |
 | Expense form | Partial | A publish-valid Form Builder schema requires a receipt and uses the existing manager approval workflow. A one-click create/save/publish route and blue Form Library control are in place. Real browser submission, receipt storage and approval remain unverified. |
 | Employment contract PDF | Partial | A versioned form template, contract document service, and PDF route exist locally. Browser generation, storage/retrieval, and employee access remain unverified. |
-| Custom JS/TS | Partial | QuickJS worker, bounded execution, Decimal, Formula Library editor/test endpoint, and versioned source plus compiled code exist locally. Focused runtime tests pass. Builder field selection and server submission execution remain disconnected. |
+| Custom JS/TS | Partial | QuickJS worker, bounded execution, Decimal, versioned formulas, Builder field selection and preview, and authoritative server submission execution exist locally. Focused JS/TS submission tests pass. Browser proof and all renderer hosts remain unverified. |
 | Investment form | Not verified | Deferred until higher-priority flows. |
 
 ## Item 1: finalization safeguard

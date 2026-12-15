@@ -27,6 +27,10 @@ export interface SchemaCalculationResult {
   details: Record<string, CalculationRow[]>;
   errors: CalculationIssue[];
 }
+export interface CodeCalculationRequest {
+  version: import('../schema/reusable-formulas').FormulaVersionSnapshot;
+  inputs: Record<string, unknown>;
+}
 const own = (value: object, key: string) =>
   Object.prototype.hasOwnProperty.call(value, key);
 function error(code: string, message: string): never {
@@ -132,13 +136,13 @@ export function validateSchemaCalculationGraph(
 }
 
 /** Shared by Preview and submission. Derived values are never trusted as input. */
-export function evaluateSchemaCalculations(
+function* evaluateSchemaCalculationsSteps(
   schema: FormSchemaV1,
   input: {
     fields: Record<string, unknown>;
     details?: Record<string, CalculationRow[]>;
   },
-): SchemaCalculationResult {
+): Generator<CodeCalculationRequest, SchemaCalculationResult, string | boolean> {
   const result: SchemaCalculationResult = {
     fields: { ...input.fields },
     details: Object.create(null),
@@ -311,7 +315,16 @@ export function evaluateSchemaCalculations(
             pinnedPolicy.significantDigits !== execution.policy.significantDigits ||
             pinnedPolicy.rounding !== execution.policy.rounding || pinnedPolicy.roundingStage !== execution.policy.roundingStage)
           error('POLICY', 'Formula output policy differs from the pinned version.');
-        computed = evaluatePinnedFormula(pin!, execution.inputs, ref => reference(node, ref).value()) as string | boolean;
+        if (root.engineVersion === 'quickjs-v1') {
+          const inputs: Record<string, unknown> = {};
+          for (const parameter of root.parameters) {
+            const binding = execution.inputs[parameter.key];
+            const value = binding?.kind === 'constant' ? binding.value : binding?.kind === 'reference' ? reference(node, binding.ref).value() : parameter.defaultValue;
+            if (parameter.required && (value === undefined || value === null || value === '')) error('MISSING_VALUE', `Missing required formula input ${parameter.key}.`);
+            if (value !== undefined) inputs[parameter.key] = value;
+          }
+          computed = yield { version: root, inputs };
+        } else computed = evaluatePinnedFormula(pin!, execution.inputs, ref => reference(node, ref).value()) as string | boolean;
       } else if (config.execution) {
         const execution = config.execution as AdvancedCalculation;
         const variables = execution.variables ?? {};
@@ -400,4 +413,23 @@ export function evaluateSchemaCalculations(
       node.values[node.field.key] = null;
     });
   return result;
+}
+
+/** Synchronous path used by existing expression formulas. Code formulas fail closed here. */
+export function evaluateSchemaCalculations(schema: FormSchemaV1, input: { fields: Record<string, unknown>; details?: Record<string, CalculationRow[]> }): SchemaCalculationResult {
+  const steps = evaluateSchemaCalculationsSteps(schema, input);
+  let state = steps.next();
+  while (!state.done) state = steps.throw(new CalculationFailure('ASYNC_REQUIRED', 'Code formula requires the isolated server runtime.'));
+  return state.value;
+}
+
+/** Same dependency graph and value semantics, with isolated code execution injected by the host. */
+export async function evaluateSchemaCalculationsAsync(schema: FormSchemaV1, input: { fields: Record<string, unknown>; details?: Record<string, CalculationRow[]> }, runCode: (request: CodeCalculationRequest) => Promise<string | boolean>): Promise<SchemaCalculationResult> {
+  const steps = evaluateSchemaCalculationsSteps(schema, input);
+  let state = steps.next();
+  while (!state.done) {
+    try { state = steps.next(await runCode(state.value)); }
+    catch (error) { state = steps.throw(error); }
+  }
+  return state.value;
 }
