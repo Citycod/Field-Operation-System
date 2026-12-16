@@ -14,6 +14,7 @@ import {
   type FormSectionDefinition,
   type HeaderSectionDefinition,
   type OptionItem,
+  evaluateRules,
 } from "@field/form-engine";
 import type { FormRendererProps, RendererValue, ValueError } from "./types";
 import {
@@ -99,9 +100,15 @@ function ValidForm({
       .catch(error => { if (current) setAsyncResult({ calculations: { ...calcResult, errors: [{ code: 'CALCULATION', path: 'calculations', message: error instanceof Error ? error.message : 'Code calculation failed.' }] }, ruleEffects: syncRuleEffects }); });
     return () => { current = false; };
   }, [schema, rawValue.fields, rawValue.details, allSchemaFields, hasCode, props.runCode]);
-  const effective = hasCode && asyncResult ? asyncResult.calculations : calcResult;
+  // A saved submission is the authoritative, version-bound snapshot. Re-running
+  // code during read-only display would discard stored calculated values.
+  const effective = mode === 'readOnly' && hasCode
+    ? { fields: rawValue.fields, details: rawValue.details, errors: [] }
+    : hasCode && asyncResult ? asyncResult.calculations : calcResult;
   const codePending = hasCode && Boolean(props.runCode) && !asyncResult;
-  const ruleEffects = hasCode && asyncResult ? asyncResult.ruleEffects : syncRuleEffects;
+  const ruleEffects = mode === 'readOnly' && hasCode
+    ? evaluateRules(schema.rules ?? [], rawValue.fields, allSchemaFields)
+    : hasCode && asyncResult ? asyncResult.ruleEffects : syncRuleEffects;
   const value: RendererValue = {
     ...rawValue,
     fields: effective.fields as RendererValue['fields'],

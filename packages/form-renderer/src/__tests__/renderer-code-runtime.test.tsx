@@ -23,3 +23,13 @@ it('uses settled server code results for renderer validation and submission', as
   expect(submit).toHaveBeenCalledOnce();
   expect(submit.mock.calls[0][0].fields.total).toBe('120.00');
 });
+
+it('shows the stored calculation snapshot in read-only view without re-executing code', () => {
+  const schema = structuredClone(MINIMAL_VALID_SCHEMA);
+  schema.formulaPins = [{ rootVersionId: 'test', versions: [{ engineVersion: 'quickjs-v1' } as any] }];
+  schema.header.sections.push({ id: 'stored-section', key: 'stored_section', title: 'Stored', order: 0,
+    fields: [{ id: 'stored-total', key: 'total', label: 'Stored total', type: 'currency', order: 0 }] });
+  render(<FormRenderer schema={schema} mode="readOnly" initialValue={{ fields: { total: '120.00' }, details: {}, notes: {}, documents: {} }} />);
+  expect((screen.getByLabelText('Stored total') as HTMLInputElement).value).toBe('120.00');
+  expect(screen.queryByText(/Code formula requires the isolated server runtime/)).toBeNull();
+});

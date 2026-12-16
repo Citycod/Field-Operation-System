@@ -1,0 +1,50 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Length 1193 >>
+stream
+BT /F1 18 Tf 50 790 Td (TEST - NOT FOR PAYMENT) Tj ET
+BT /F1 11 Tf 50 774 Td (Organization: 221f1a85-e933-4039-b0c5-bf611e8ee30e) Tj ET
+BT /F1 11 Tf 50 758 Td (Employee membership: cf331751-a8ba-49f6-adc4-3dd7b5a33a95) Tj ET
+BT /F1 11 Tf 50 742 Td (Pay period: 2027-01-01 to 2027-01-31) Tj ET
+BT /F1 11 Tf 50 726 Td (Payroll record: 5f530c46-9740-4281-a15d-4876c47db7c5) Tj ET
+BT /F1 11 Tf 50 710 Td (Finalized: 2026-12-16T09:12:41.266255+00:00) Tj ET
+BT /F1 11 Tf 50 694 Td () Tj ET
+BT /F1 11 Tf 50 678 Td (Basic pay \(NGN\): 60000.00) Tj ET
+BT /F1 11 Tf 50 662 Td (Allowances \(NGN\): 30000.00) Tj ET
+BT /F1 11 Tf 50 646 Td (Gross pay \(NGN\): 90000.00) Tj ET
+BT /F1 11 Tf 50 630 Td (Other deductions \(NGN\): 0.00) Tj ET
+BT /F1 11 Tf 50 614 Td (PAYE \(NGN\): 2420.00) Tj ET
+BT /F1 11 Tf 50 598 Td (Employee pension \(NGN\): 7200.00) Tj ET
+BT /F1 11 Tf 50 582 Td (Total deductions \(NGN\): 9620.00) Tj ET
+BT /F1 11 Tf 50 566 Td (NET PAY \(NGN\): 80380.00) Tj ET
+BT /F1 11 Tf 50 550 Td () Tj ET
+BT /F1 11 Tf 50 534 Td (Snapshot SHA-256: 6055db8ca1c8fda274f70b8834f871810c41470b973f4a888048c9453fb8a1cc) Tj ET
+BT /F1 11 Tf 50 518 Td (Issued from the immutable finalized payroll record.) Tj ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000247 00000 n 
+0000000317 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1561
+%%EOF

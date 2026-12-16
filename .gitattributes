@@ -1,1 +1,2 @@
 docs/demo/*.pdf binary
+docs/demo/**/*.pdf binary
