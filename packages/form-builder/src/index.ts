@@ -8,6 +8,7 @@ export { WorkflowPreview, type WorkflowPreviewProps } from "./workflow-preview";
 export { ShareFormDialog, type ShareFormDialogProps } from "./share-form-dialog";
 export { PublishedPreviewModal, type PublishedPreviewModalProps } from "./published-preview-modal";
 export { VisualCalculationBuilder, type VisualCalculationBuilderProps } from "./calculation-builder";
+export { CodeEditorPanel, codeTemplates, type CodeInput, type CodeLanguage, type CodeTest } from './code-editor-panel';
 export { PublishReadinessPanel, type PublishReadinessPanelProps } from "./publish-readiness-panel";
 export {
   analyzeFormReadiness,

@@ -44,7 +44,9 @@ export function compileCustomCode(source: string, language: CustomCodeLanguage):
 export async function executeCustomCode(source: string, language: CustomCodeLanguage, inputs: Record<string, unknown>, outputType?: CustomCodeOutputType, policy?: DecimalCalculationPolicy): Promise<CustomCodeResult> {
   if (policy) validateDecimalPolicy(policy);
   const code = compileCustomCode(source, language);
-  const input = JSON.stringify(inputs);
+  // Keep the legacy flat parameters while exposing namespaced authoring inputs.
+  // Both namespaces contain only the declared JSON inputs supplied by callers.
+  const input = JSON.stringify({ ...inputs, fields: inputs.fields ?? inputs, variables: inputs.variables ?? inputs });
   if (input === undefined || Buffer.byteLength(input) > MAX_INPUT_BYTES) throw new Error('Custom code inputs must be JSON under 64 KB.');
   const started = Date.now();
   return new Promise((resolve, reject) => {

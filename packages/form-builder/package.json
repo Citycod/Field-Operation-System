@@ -22,9 +22,14 @@
     "test:responsive-hosted": "playwright test --config=playwright.responsive.config.ts"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lint": "^6.9.8",
+    "@codemirror/state": "^6.7.6",
     "@field/form-engine": "workspace:*",
     "@field/form-renderer": "workspace:*",
-    "@field/ui": "workspace:*"
+    "@field/ui": "workspace:*",
+    "codemirror": "^6.0.2"
   },
   "peerDependencies": {
     "react": "^19.0.0",

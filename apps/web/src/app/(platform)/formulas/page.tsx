@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { CodeEditorPanel, type CodeTest } from '@field/form-builder';
 import { useAuth } from '@/lib/auth/auth-context';
 import { hasPermission } from '@/lib/permissions/permissions';
 import {
@@ -42,6 +43,7 @@ export default function FormulaLibraryPage() {
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState('');
+  const [codePanelOpen, setCodePanelOpen] = useState(false);
 
   const request = useCallback(async (path: string, init?: RequestInit) => {
     const response = await fetch(path, { ...init, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
@@ -136,7 +138,7 @@ export default function FormulaLibraryPage() {
     }, 'Formula draft saved.');
   }
 
-  async function testFormula() {
+  async function testFormula(): Promise<CodeTest> {
     setResult(''); setError('');
     try {
       const contract = content();
@@ -149,7 +151,7 @@ export default function FormulaLibraryPage() {
         setResult(JSON.stringify(tested.value));
         setCodeTestPassed(tested.passed === true);
         await choose(selected.id);
-        return;
+        return { result: String(tested.value), durationMs: tested.durationMs };
       }
       const root: FormulaVersionSnapshot = { id: 'local-draft-test', formulaId: selected?.id ?? 'local-formula-test', version: version?.version_number ?? 1,
         engineVersion: 'expression-v2', ...contract, contentHash: 'sample-only' };
@@ -163,7 +165,8 @@ export default function FormulaLibraryPage() {
       const inputs = Object.fromEntries(contract.parameters.filter(parameter => samples[parameter.key] !== undefined && samples[parameter.key] !== '').map(parameter =>
         [parameter.key, { kind: 'constant', value: parameter.type === 'boolean' ? samples[parameter.key] === 'true' : samples[parameter.key] } as FormulaBinding]));
       setResult(String(evaluatePinnedFormula(pin, inputs, () => undefined)));
-    } catch (err) { setError(err instanceof Error ? err.message : 'Formula test failed.'); }
+      return { result: 'Expression test completed.' };
+    } catch (err) { const message = err instanceof Error ? err.message : 'Formula test failed.'; setError(message); return { error: message }; }
   }
 
   function editParameter(index: number, changes: Partial<FormulaParameter>) {
@@ -194,7 +197,7 @@ export default function FormulaLibraryPage() {
           <label className="text-sm">Description<input className={fieldClass} value={editor.description} disabled={!editable} onChange={event => setEditor({ ...editor, description: event.target.value })} /></label>
         </div>
         <div className="flex gap-2 border-t border-slate-200 pt-3"><button className={editor.mode === 'expression' ? buttonClass : quietButton} type="button" aria-pressed={editor.mode === 'expression'} disabled={!editable} onClick={() => setEditor({ ...editor, mode: 'expression' })}>Expression</button><button className={editor.mode === 'code' ? buttonClass : quietButton} type="button" aria-pressed={editor.mode === 'code'} disabled={!editable} onClick={() => setEditor({ ...editor, mode: 'code', dependencies: [] })}>JavaScript / TypeScript</button></div>
-        {editor.mode === 'expression' ? <><label className="block text-sm">Expression<textarea className="mt-1 min-h-24 w-full rounded border border-slate-300 p-2 font-mono text-sm" value={editor.expression} disabled={!editable} onChange={event => setEditor({ ...editor, expression: event.target.value })} placeholder="amount * rate / 100" /></label><p className="text-xs text-slate-500">Use parameter keys and nested formula aliases. IF, AND, OR, NOT, SUM, MIN, MAX and COUNT are available. Rates should be explicit parameters.</p></> : <><label className="block text-sm">Language<select className={fieldClass} value={editor.codeLanguage} disabled={!editable} onChange={event => { setEditor({ ...editor, codeLanguage: event.target.value as 'javascript' | 'typescript' }); setCodeTestPassed(false); }}><option value="javascript">JavaScript</option><option value="typescript">TypeScript</option></select></label><label className="block text-sm">calculate(input)<textarea className="mt-1 min-h-56 w-full rounded border border-slate-300 p-2 font-mono text-sm" value={editor.code} disabled={!editable} onChange={event => { setEditor({ ...editor, code: event.target.value }); setCodeTestPassed(false); }} spellCheck={false} /></label><p className="text-xs text-slate-500">Versioned code runs in a fresh QuickJS worker with JSON inputs, Decimal, a 16 MB runtime memory cap and a 1 second limit. Network, process and host APIs are not provided. Code formulas are not yet available for published form submissions.</p></>}
+        {editor.mode === 'expression' ? <><label className="block text-sm">Expression<textarea className="mt-1 min-h-24 w-full rounded border border-slate-300 p-2 font-mono text-sm" value={editor.expression} disabled={!editable} onChange={event => setEditor({ ...editor, expression: event.target.value })} placeholder="amount * rate / 100" /></label><p className="text-xs text-slate-500">Use parameter keys and nested formula aliases. IF, AND, OR, NOT, SUM, MIN, MAX and COUNT are available. Rates should be explicit parameters.</p></> : <><label className="block text-sm">Language<select className={fieldClass} value={editor.codeLanguage} disabled={!editable} onChange={event => { setEditor({ ...editor, codeLanguage: event.target.value as 'javascript' | 'typescript' }); setCodeTestPassed(false); }}><option value="javascript">JavaScript</option><option value="typescript">TypeScript</option></select></label><button type="button" className={buttonClass} onClick={() => setCodePanelOpen(true)}>Write code</button><p className="text-xs text-slate-500">Edit, test, save and publish in the wide code editor. Calculations run in the isolated QuickJS worker.</p></>}
         <section className="space-y-2 border-t border-slate-200 pt-3"><div className="flex items-center justify-between"><h3 className="font-semibold">Input parameters</h3>{editable && <button type="button" className={quietButton} onClick={() => setEditor({ ...editor, parameters: [...editor.parameters, { key: '', type: 'decimal', required: true }] })}>Add input</button>}</div>
           {editor.parameters.map((parameter, index) => <div key={index} className="grid gap-2 rounded bg-slate-50 p-2 sm:grid-cols-[1fr_9rem_7rem_1fr_auto]">
             <input aria-label={`Parameter ${index + 1} key`} className={fieldClass} placeholder="key" value={parameter.key} disabled={!editable} onChange={event => editParameter(index, { key: event.target.value })} />
@@ -245,6 +248,15 @@ export default function FormulaLibraryPage() {
         </div>
         {selected && version && !version.revoked_at && canManage && <div className="flex flex-wrap items-end gap-2 border-t border-red-200 pt-3"><label className="text-sm">Emergency revocation reason<input className={fieldClass} value={reason} onChange={event => setReason(event.target.value)} /></label><button type="button" className="rounded border border-red-300 px-3 py-2 text-sm text-red-800 disabled:opacity-50" disabled={busy || !reason.trim()} onClick={() => void run(async () => { await request(`/api/formula-versions/${encodeURIComponent(version.id)}`, { method: 'PATCH', body: JSON.stringify({ organizationId: org, action: 'revoke', reason }) }); await choose(selected.id); }, 'Version revoked. Affected submissions now fail clearly.')}>Revoke version</button></div>}
         {selected && canManage && <section className="space-y-2 border-t border-slate-200 pt-3"><h3 className="font-semibold">Use access</h3><p className="text-xs text-slate-500">Administrators can always author, publish, manage access and use formulas. Grant form users access by role.</p>{(['manager', 'employee'] as const).map(role => <label key={role} className="mr-5 inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={access.includes(role)} disabled={busy} onChange={event => void run(async () => { await request(`/api/formulas/${encodeURIComponent(selected.id)}/access`, { method: 'PUT', body: JSON.stringify({ organizationId: org, role, enabled: event.target.checked }) }); await choose(selected.id); }, 'Formula access updated.')} />{role}</label>)}</section>}
+        <CodeEditorPanel open={codePanelOpen && editor.mode === 'code'} onClose={() => setCodePanelOpen(false)} organizationId={org} language={editor.codeLanguage} source={editor.code}
+          onSourceChange={code => { setEditor(current => ({ ...current, code })); setCodeTestPassed(false); }}
+          fields={editor.parameters.map(parameter => ({ key: parameter.key, label: parameter.key, scope: 'field' }))} variables={editor.parameters.map(parameter => ({ key: parameter.key, label: parameter.key, scope: 'variable' }))}
+          samples={samples} onSampleChange={(key, value) => { setSamples(current => ({ ...current, [key]: value })); setCodeTestPassed(false); }}
+          onTest={testFormula} onSave={save} canPublish={Boolean(selected && version?.status === 'draft' && canPublish && codeTestPassed)}
+          onPublish={async () => { if (!selected || !version) return; await request(`/api/formula-versions/${encodeURIComponent(version.id)}`, { method: 'PATCH', body: JSON.stringify({ organizationId: org, action: 'publish' }) }); await choose(selected.id); }} disabled={!editable}>
+          <label className="block text-sm">Formula name<input className={fieldClass} value={editor.name} onChange={event => setEditor(current => ({ ...current, name: event.target.value }))} /></label>
+          <p className="text-xs text-slate-500">Add inputs and select the approved rounding policy in the Formula Library form before saving.</p>
+        </CodeEditorPanel>
       </main>
     </div>
   </div>;
