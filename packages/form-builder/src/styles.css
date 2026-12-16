@@ -3569,6 +3569,20 @@
   overflow: hidden;
   background: #f8fafc;
 }
+.fb-calculation-editor > .fb-formula-mode-toggle {
+  flex-direction: column;
+  overflow: visible;
+}
+.fb-calculation-editor > .fb-formula-mode-toggle > .fb-formula-mode-btn {
+  flex: none;
+  width: 100%;
+  min-height: 34px;
+  text-align: left;
+  border-bottom: 1px solid var(--fb-line);
+}
+.fb-calculation-editor > .fb-formula-mode-toggle > .fb-formula-mode-btn:last-child {
+  border-bottom: 0;
+}
 .fb-formula-mode-btn {
   flex: 1;
   padding: 6px 10px;

@@ -22,6 +22,10 @@ export interface MonthlyPayeYtd {
   reliefs: PayeReliefClaims;
   /** PAYE withheld or repaid through the previous approved payroll. */
   paye_withheld: string;
+  /** Actual employee pension paid through the previous assessed period. */
+  pension_employee_contribution: string;
+  /** Number of payroll months represented by this balance in the tax year. */
+  months_assessed: number;
   source_period_id: string | null;
   opening_evidence_reference: string | null;
 }
@@ -67,6 +71,8 @@ export function resolveApprovedPayeYtd(
   let latestGross = '0';
   let latestWithheld = '0';
   let latestReliefs: PayeReliefClaims | null = null;
+  let latestPension = '0';
+  let latestMonths = 0;
   for (const source of prior) {
     const snapshot = source.result.input_snapshot;
     if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) fail('Approved YTD snapshot is missing.');
@@ -80,6 +86,22 @@ export function resolveApprovedPayeYtd(
     const reliefs = values.cumulative_relief_claims as PayeReliefClaims | undefined;
     if (!reliefs || reliefKeys.some((key) => typeof reliefs[key] !== 'string')) fail('Approved YTD relief breakdown is incomplete.');
     for (const key of reliefKeys) decimal(reliefs[key], `Approved YTD ${key}`);
+    const statutoryPension = (statutory as Record<string, unknown>).pension;
+    if (!statutoryPension || typeof statutoryPension !== 'object' || Array.isArray(statutoryPension)) fail('Approved YTD pension snapshot is missing.');
+    const pensionValues = statutoryPension as Record<string, unknown>;
+    const cumulativePension = pensionValues.cumulative_employee_contribution;
+    if (cumulativePension !== undefined) {
+      const value = decimal(cumulativePension, 'Approved YTD pension');
+      if (compareDecimalInputs(value, latestPension) < 0) fail('Approved YTD pension decreases across periods.');
+      latestPension = value;
+    } else if (source.period.starts_on.slice(5, 7) === '01') {
+      // January snapshots created before YTD support stored only the current pension.
+      latestPension = decimal(pensionValues.employee_contribution, 'Approved January pension');
+    } else fail('Approved YTD pension snapshot is incomplete.');
+    const assessed = values.assessment_months;
+    if (assessed === undefined && source.period.starts_on.slice(5, 7) === '01') latestMonths = 1;
+    else if (Number.isInteger(assessed) && (assessed as number) > latestMonths && (assessed as number) <= Number(source.period.starts_on.slice(5, 7))) latestMonths = assessed as number;
+    else fail('Approved YTD assessment months are invalid.');
     if (previousGross !== null && compareDecimalInputs(gross, previousGross) < 0) fail('Approved YTD gross decreases across periods.');
     if (previousWithheld !== null && compareDecimalInputs(withheld, previousWithheld) < 0) {
       const current = values.current_period_withholding;
@@ -98,6 +120,8 @@ export function resolveApprovedPayeYtd(
   return {
     gross_emoluments: latestGross,
     paye_withheld: latestWithheld,
+    pension_employee_contribution: latestPension,
+    months_assessed: latestMonths,
     reliefs: latestReliefs!,
     source_period_id: last.period.id,
     opening_evidence_reference: `approved payroll ${last.period.id}`,
@@ -137,7 +161,10 @@ export function validateMonthlyStatutoryInput(raw: unknown): MonthlyStatutoryEmp
     if (typeof opening !== 'object' || Array.isArray(opening)) fail('Opening YTD must be an object.');
     const ytd = opening as Record<string, unknown>;
     if (typeof ytd.opening_evidence_reference !== 'string' || ytd.opening_evidence_reference.trim().length < 3 || ytd.opening_evidence_reference.length > 500 || ytd.source_period_id !== null) fail('Opening YTD needs evidence and cannot claim a prior payroll period.');
-    opening_ytd = { gross_emoluments: decimal(ytd.gross_emoluments, 'Opening YTD gross'), reliefs: claims(ytd.reliefs, 'Opening YTD reliefs'), paye_withheld: decimal(ytd.paye_withheld, 'Opening YTD PAYE'), source_period_id: null, opening_evidence_reference: ytd.opening_evidence_reference.trim() };
+    if (!Number.isInteger(ytd.months_assessed) || (ytd.months_assessed as number) < 0 || (ytd.months_assessed as number) > 11) fail('Opening YTD months assessed must be an explicit number from 0 to 11.');
+    opening_ytd = { gross_emoluments: decimal(ytd.gross_emoluments, 'Opening YTD gross'), reliefs: claims(ytd.reliefs, 'Opening YTD reliefs'), paye_withheld: decimal(ytd.paye_withheld, 'Opening YTD PAYE'),
+      pension_employee_contribution: decimal(ytd.pension_employee_contribution, 'Opening YTD pension'), months_assessed: ytd.months_assessed as number,
+      source_period_id: null, opening_evidence_reference: ytd.opening_evidence_reference.trim() };
   }
   const result = { employment_category: label('employment_category'), tax_jurisdiction: label('tax_jurisdiction'), pension_jurisdiction: label('pension_jurisdiction'), current_reliefs: claims(value.current_reliefs, 'Current reliefs'), relief_evidence_reference: label('relief_evidence_reference'), ...(opening_ytd ? { opening_ytd } : {}) };
   return result;
@@ -229,8 +256,8 @@ function validatePeriodRule(rule: { effective_from: string; effective_to: string
 /**
  * Authoritative employee-level monthly pipeline. YTD must come from the latest approved
  * payroll snapshot, or from an explicit sourced opening balance for the first in-platform run.
- * It intentionally fails closed for annualized-current-period PAYE until its business rule is
- * specified; annualized income/relief projection is not inferred here.
+ * Annualized PAYE projects cumulative verified earnings and reliefs over assessed months,
+ * then withholds only the nonnegative balance of tax due to date less prior PAYE.
  */
 export function calculateMonthlyStatutoryPayroll(params: {
   period: PayrollPeriodRow;
@@ -269,19 +296,27 @@ export function calculateMonthlyStatutoryPayroll(params: {
     const otherReliefKeys = reliefKeys.filter((key) => key !== 'annual_rent_paid');
     if (otherReliefKeys.some((key) => compareDecimalInputs(decimal(policy.current_reliefs[key], `Current ${key}`), '0') > 0) && policy.current_reliefs.other_claims_evidence_verified !== true) fail('Current-period relief claims require documented verification.');
     if (compareDecimalInputs(policy.current_reliefs.annual_rent_paid, '0') > 0 && policy.current_reliefs.rent_claim_evidence_verified !== true) fail('Current-period rent claims require documented verification.');
-    const annualizedJanuary = paye.config.withholding_method === 'annualized_current_period';
-    if (annualizedJanuary && (period.starts_on.slice(5, 7) !== '01' || compareDecimalInputs(ytd.gross_emoluments, '0') !== 0 || compareDecimalInputs(ytd.paye_withheld, '0') !== 0 || reliefKeys.some(key => compareDecimalInputs(ytd.reliefs[key], '0') !== 0))) {
-      fail('Annualized current-period withholding is supported only for January with independently verified zero opening YTD.');
+    const annualized = paye.config.withholding_method === 'annualized_current_period';
+    const calendarMonth = Number(period.starts_on.slice(5, 7));
+    const monthsAssessed = ytd.months_assessed + 1;
+    if (monthsAssessed < 1 || monthsAssessed > calendarMonth || (calendarMonth === 1 && ytd.months_assessed !== 0)) fail('YTD assessment months do not match this payroll period.');
+    if (ytd.months_assessed === 0 && (compareDecimalInputs(ytd.gross_emoluments, '0') !== 0 || compareDecimalInputs(ytd.paye_withheld, '0') !== 0 ||
+      compareDecimalInputs(ytd.pension_employee_contribution, '0') !== 0 || reliefKeys.some(key => compareDecimalInputs(ytd.reliefs[key], '0') !== 0))) {
+      fail('A zero-month opening YTD must contain explicit zero balances; otherwise provide verified prior months.');
     }
-    const annualGross = annualizedJanuary ? evaluateAdvancedExpression(`${taxableCurrent} * 12`, () => undefined, paye.rounding_policy) : cumulativeGross;
-    const annualReliefs = annualizedJanuary ? { ...cumulativeReliefs, ...Object.fromEntries(reliefKeys.map(key => [key, evaluateAdvancedExpression(`${policy.current_reliefs[key]} * 12`, () => undefined, paye.rounding_policy)])) } : cumulativeReliefs;
+    const project = (value: string) => evaluateAdvancedExpression(`(${value}) * 12 / ${monthsAssessed}`, () => undefined, paye.rounding_policy);
+    const annualGross = annualized ? project(cumulativeGross) : cumulativeGross;
+    const annualReliefs = annualized ? { ...cumulativeReliefs, ...Object.fromEntries(reliefKeys.map(key => [key, project(cumulativeReliefs[key])])) } : cumulativeReliefs;
     const annual = calculateAnnualPaye(paye, {
       assessment_year: Number(period.starts_on.slice(0, 4)), effective_date: period.starts_on,
       annual_gross_emoluments: annualGross, reliefs: annualReliefs,
     });
+    const chargeableToDate = annualized ? evaluateAdvancedExpression(`(${annual.chargeable_income}) * ${monthsAssessed} / 12`, () => undefined, paye.rounding_policy) : annual.chargeable_income;
     const priorPaye = decimal(ytd.paye_withheld, 'Prior PAYE withheld');
-    const currentPaye = annualizedJanuary ? evaluateAdvancedExpression(`${annual.annual_paye} / 12`, () => undefined, paye.rounding_policy) : subtract(annual.annual_paye, priorPaye, paye.rounding_policy);
-    if (compareDecimalInputs(currentPaye, '0') < 0 && paye.config.negative_tax_adjustment !== 'refund_in_current_period') {
+    const taxDueToDate = annualized ? evaluateAdvancedExpression(`(${annual.annual_paye}) * ${monthsAssessed} / 12`, () => undefined, paye.rounding_policy) : annual.annual_paye;
+    const balance = subtract(taxDueToDate, priorPaye, paye.rounding_policy);
+    const currentPaye = annualized && compareDecimalInputs(balance, '0') < 0 ? evaluateAdvancedExpression('0 + 0', () => undefined, paye.rounding_policy) : balance;
+    if (!annualized && compareDecimalInputs(currentPaye, '0') < 0 && paye.config.negative_tax_adjustment !== 'refund_in_current_period') {
       fail('Cumulative PAYE is below tax already withheld. An approved refund/credit treatment is required.');
     }
     const pensionResult = calculatePension(pension, {
@@ -292,6 +327,8 @@ export function calculateMonthlyStatutoryPayroll(params: {
         ...(((profile.allowances as Array<{ key: string; amount: string }>) ?? []).map((c) => ({ key: c.key, monthly_amount: decimal(c.amount, `Pensionable component ${c.key}`) }))),
       ],
     });
+    const cumulativePension = add(decimal(ytd.pension_employee_contribution, 'Prior YTD pension'), pensionResult.employee_contribution, calculationPolicy);
+    const cumulativePaye = add(priorPaye, currentPaye, paye.rounding_policy);
     const base = draft.breakdown;
     const otherEmployee = '0';
     const otherEmployer = '0';
@@ -304,14 +341,19 @@ export function calculateMonthlyStatutoryPayroll(params: {
       paye: {
         tax_year: period.starts_on.slice(0, 4),
         taxable_gross_current: taxableCurrent,
+        cumulative_taxable_earnings: cumulativeGross,
         cumulative_gross_emoluments: cumulativeGross,
         cumulative_relief_claims: cumulativeReliefs,
-        chargeable_income_to_date: annual.chargeable_income,
-        cumulative_tax: annual.annual_paye,
+        chargeable_income_to_date: chargeableToDate,
+        annualized_chargeable_income: annual.chargeable_income,
+        cumulative_tax: taxDueToDate,
+        annualized_tax: annual.annual_paye,
+        annualized_gross: annualGross,
+        assessment_months: monthsAssessed,
         prior_paye_withheld: priorPaye,
         current_period_withholding: currentPaye,
         negative_tax_adjustment: paye.config.negative_tax_adjustment ?? null,
-        cumulative_paye_withheld: annualizedJanuary ? currentPaye : annual.annual_paye,
+        cumulative_paye_withheld: cumulativePaye,
         source_period_id: ytd.source_period_id,
         opening_evidence_reference: ytd.opening_evidence_reference,
         current_relief_evidence_reference: policy.relief_evidence_reference,
@@ -319,7 +361,7 @@ export function calculateMonthlyStatutoryPayroll(params: {
         source_references: paye.source_references,
         calculation_policy: paye.rounding_policy,
       },
-      pension: pensionResult,
+      pension: { ...pensionResult, cumulative_employee_contribution: cumulativePension },
       other_employee_contributions: [] as unknown[],
       other_employer_contributions: [] as unknown[],
       total_employee_deductions: totalEmployeeDeductions,
@@ -348,7 +390,10 @@ export function calculateMonthlyStatutoryPayroll(params: {
         net_pay: netPay,
         employer_cost: employerCost,
         taxable_gross_current: taxableCurrent,
-        taxable_income_to_date: annual.chargeable_income,
+        cumulative_taxable_earnings: cumulativeGross,
+        cumulative_pension_employee: cumulativePension,
+        cumulative_paye_withheld: cumulativePaye,
+        taxable_income_to_date: chargeableToDate,
       },
     };
   });

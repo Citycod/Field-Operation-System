@@ -7,6 +7,7 @@ import { TenantSwitcher } from "./tenant-switcher";
 import {
   LayoutDashboard,
   FileSpreadsheet,
+  Sigma,
   Inbox,
   Database,
   CheckSquare,
@@ -58,6 +59,7 @@ const NAV_ITEMS: NavSection[] = [
         icon: FileSpreadsheet,
         highlight: true,
       },
+      { label: "Formula Library", href: "/formulas", icon: Sigma },
       {
         label: "Submissions",
         href: "/submissions",
@@ -136,7 +138,7 @@ export function Sidebar({
       </div>
 
       {/* Fixed Navigation Links */}
-      <div className="flex-1 overflow-hidden px-3 py-3 space-y-3.5">
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3 space-y-3.5">
         {NAV_ITEMS.map((section) => (
           <div key={section.category} className="space-y-0.5">
             <h2 className="px-3 pb-0.5 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
