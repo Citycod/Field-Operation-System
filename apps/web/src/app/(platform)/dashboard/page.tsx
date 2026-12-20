@@ -15,6 +15,7 @@ import {
   Users,
 } from "lucide-react";
 import type { FormListItem } from "@/lib/repositories/form-repository";
+import { GetStartedCard } from "@/components/onboarding/get-started-card";
 
 type LoadState = "loading" | "ready" | "error";
 
@@ -122,6 +123,9 @@ export default function DashboardPage() {
           </div>
         </div>
       </header>
+
+      {activeOrganizationId && (currentRole === 'super_admin' || currentRole === 'business_admin' || currentRole === 'manager') &&
+        <GetStartedCard organizationId={activeOrganizationId} />}
 
       {/* Operational Summary Metrics */}
       <section

@@ -17,6 +17,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      user_onboarding_progress: {
+        Row: { user_id: string; organization_id: string; tour_key: string; state: string; updated_at: string }
+        Insert: { user_id: string; organization_id: string; tour_key: string; state: string; updated_at?: string }
+        Update: { user_id?: string; organization_id?: string; tour_key?: string; state?: string; updated_at?: string }
+        Relationships: []
+      }
       formula_definitions: FormulaTable<FormulaDefinitionRow>
       formula_versions: FormulaTable<FormulaVersionRow>
       formula_access: FormulaTable<FormulaAccessRow>

@@ -133,7 +133,7 @@ export function Sidebar({
       </div>
 
       {/* Tenant Context Selector */}
-      <div className="p-2.5 border-b border-slate-800 shrink-0">
+      <div data-tour="company" className="p-2.5 border-b border-slate-800 shrink-0">
         <TenantSwitcher />
       </div>
 
@@ -163,6 +163,7 @@ export function Sidebar({
               return (
                 <Link
                   key={item.label}
+                  data-tour={item.href === '/administration' ? 'staff' : item.href === '/forms' ? 'forms' : item.href === '/formulas' ? 'formulas' : item.href === '/payroll' ? 'payroll' : item.href === '/approvals' ? 'approvals' : item.href === '/submissions' ? 'submissions' : undefined}
                   href={item.href}
                   onClick={onNavigate}
                   className={`flex items-center px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${

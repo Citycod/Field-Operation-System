@@ -374,7 +374,7 @@ export default function ProductionFormBuilderPage() {
   }
 
   return (
-    <div className="space-y-3">
+    <div data-tour="builder-workspace" className="space-y-3">
       <nav className="text-xs text-slate-500">
         <Link href="/forms" className="font-semibold text-blue-700">
           Form Library

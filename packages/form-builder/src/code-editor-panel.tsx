@@ -148,11 +148,11 @@ export function CodeEditorPanel(props: Props) {
       insert: `// TEST bands only. Enter approved thresholds and rates before real use.\nreturn bands(income, [${table}]);` } });
   }
   if (!open) return null;
-  return <div role="dialog" aria-modal="true" aria-label={`${language === 'typescript' ? 'TypeScript' : 'JavaScript'} code editor`} className="fixed inset-0 z-[100] flex flex-col bg-slate-100 text-slate-900">
+  return <div data-tour="code-editor" role="dialog" aria-modal="true" aria-label={`${language === 'typescript' ? 'TypeScript' : 'JavaScript'} code editor`} className="fixed inset-0 z-[100] flex flex-col bg-slate-100 text-slate-900">
     <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3">
       <div><h2 className="text-lg font-semibold text-blue-900">Write {language === 'typescript' ? 'TypeScript' : 'JavaScript'} formula</h2><p className="text-xs text-slate-500">Ctrl+Enter test · Ctrl+S save draft</p></div>
       <div className="flex items-center gap-2">
-        {props.onModeChange && <div role="group" aria-label="Code writing mode" className="flex rounded border border-blue-200 bg-blue-50 p-1 text-sm">
+        {props.onModeChange && <div data-tour="easy-mode" role="group" aria-label="Code writing mode" className="flex rounded border border-blue-200 bg-blue-50 p-1 text-sm">
           {(['easy', 'advanced'] as const).map(mode => <button key={mode} type="button" aria-pressed={props.authoringMode === mode}
             className={`rounded px-3 py-1 ${props.authoringMode === mode ? 'bg-blue-700 text-white' : 'text-blue-800'}`}
             onClick={() => props.onModeChange?.(mode)}>{mode === 'easy' ? 'Easy mode' : 'Advanced'}</button>)}
@@ -187,7 +187,7 @@ export function CodeEditorPanel(props: Props) {
           editor.focus();
         }} />}
         <section className="space-y-2"><h3 className="font-semibold">Sample values</h3>{[...fields, ...variables].map(item => <label key={`${item.scope ?? 'input'}-${item.key}`} className="block text-sm">{item.label}<input aria-label={`Sample ${item.key}`} className="mt-1 w-full rounded border border-slate-300 bg-white p-2" value={props.samples[item.key] ?? ''} onChange={event => props.onSampleChange(item.key, event.target.value)} /></label>)}</section>
-        <div className="flex flex-wrap gap-2"><button type="button" className="rounded bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={busy || props.disabled} onClick={() => void runTest()}>Test</button><button type="button" className="rounded border border-blue-700 bg-white px-3 py-2 text-sm font-semibold text-blue-700 disabled:opacity-50" disabled={busy || props.disabled} onClick={() => void runSave()}>Save draft</button>{props.onPublish && <button type="button" className="rounded border border-blue-700 px-3 py-2 text-sm disabled:opacity-50" disabled={busy || !props.canPublish} onClick={() => void runPublish()}>Publish</button>}</div>
+        <div className="flex flex-wrap gap-2"><button type="button" data-tour="code-test" className="rounded bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={busy || props.disabled} onClick={() => void runTest()}>Test</button><button type="button" className="rounded border border-blue-700 bg-white px-3 py-2 text-sm font-semibold text-blue-700 disabled:opacity-50" disabled={busy || props.disabled} onClick={() => void runSave()}>Save draft</button>{props.onPublish && <button type="button" className="rounded border border-blue-700 px-3 py-2 text-sm disabled:opacity-50" disabled={busy || !props.canPublish} onClick={() => void runPublish()}>Publish</button>}</div>
         {test?.result !== undefined && <output className="block rounded border border-blue-200 bg-blue-50 p-2 text-sm">Result: {test.result}{test.durationMs !== undefined ? ` · ${test.durationMs} ms` : ''}</output>}
         {(test?.error || actionError) && <p role="alert" className="text-sm text-red-700">{friendly(test?.error || actionError)}</p>}
         {!!diagnostics.length && <section aria-label="Code errors" className="space-y-1 text-sm text-red-700"><h3 className="font-semibold">Code errors</h3>{diagnostics.map((item, index) => <p key={index}>Line {source.slice(0, item.from).split('\n').length}: {friendly(item.message)}{easy && suggested.length > 0 ? <button type="button" className="ml-2 text-blue-700 underline" onClick={() => props.onSuggestInputs?.(suggested)}>Add as input</button> : null}</p>)}</section>}

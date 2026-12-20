@@ -2,6 +2,13 @@
 @tailwind components;
 @tailwind utilities;
 
+.fieldops-tour.driver-popover { max-width: min(22rem, calc(100vw - 2rem)); border: 1px solid #bfdbfe; border-radius: .5rem; color: #0f172a; }
+.fieldops-tour .driver-popover-title { color: #1e3a8a; font-weight: 700; }
+.fieldops-tour .driver-popover-next-btn { background: #1d4ed8; border-color: #1d4ed8; color: white; text-shadow: none; }
+.fieldops-tour .driver-popover-prev-btn { color: #1d4ed8; text-shadow: none; }
+.fieldops-tour .driver-popover-progress-text { color: #475569; }
+@media (prefers-reduced-motion: reduce) { .fieldops-tour, .driver-active-element { transition: none !important; animation: none !important; } }
+
 @layer base {
   :root {
     --background: 0 0% 100%;
