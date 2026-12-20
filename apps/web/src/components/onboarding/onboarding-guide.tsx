@@ -15,7 +15,7 @@ type Progress = OnboardingProgress;
 type Props = { organizationId: string; role: PlatformRole | null; disabled?: boolean };
 
 function availableSteps(key: Exclude<TourKey, 'welcome'>, role: PlatformRole | null): DriveStep[] {
-  const step = (element: string, title: string, description: string): DriveStep => ({ element, popover: { title, description } });
+  const step = (element: string, title: string, description: string): DriveStep => ({ element, popover: { title, description, side: element.includes('checklist') ? 'bottom' : 'right' } });
   if (key === 'formulas') return [
     step('[data-tour="formula-list"]', 'Your formula library', 'Choose a formula or create a new one here.'),
     step('[data-tour="formula-editor"]', 'Build a calculation', 'Use an expression, or choose JavaScript or TypeScript.'),
