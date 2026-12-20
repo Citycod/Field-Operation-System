@@ -30,6 +30,8 @@ export interface FormulaVersionSnapshot {
   /** Present only for versioned, isolated custom-code formulas. */
   code?: string;
   codeLanguage?: 'javascript' | 'typescript';
+  authoringMode?: 'easy' | 'advanced';
+  transformVersion?: string;
   compiledCode?: string;
   /** Explicit QuickJS snapshot identity fields validated by the database guard. */
   source?: string;

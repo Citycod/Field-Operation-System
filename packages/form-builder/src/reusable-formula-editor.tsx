@@ -30,14 +30,15 @@ export function ReusableFormulaEditor({ schema, field, organizationId, onReusabl
   const [test, setTest] = useState<{ output?: string | boolean; error?: string; durationMs?: number } | null>(null);
   const [codeOpen, setCodeOpen] = useState(false);
   const [codeName, setCodeName] = useState('');
-  const [codeSource, setCodeSource] = useState('function calculate(input) {\n  return input.fields.amount;\n}');
+  const [codeSource, setCodeSource] = useState('return amount;');
+  const [authoringMode, setAuthoringMode] = useState<'easy' | 'advanced'>('easy');
   const [draftVersionId, setDraftVersionId] = useState('');
   const [draftFormulaId, setDraftFormulaId] = useState('');
   const [passed, setPassed] = useState(false);
   const [codeSamples, setCodeSamples] = useState<Record<string, string>>({});
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [variableKeys, setVariableKeys] = useState('');
-  const [policy, setPolicy] = useState({ id: '', scale: '', significantDigits: '40', rounding: '', roundingStage: 'result' });
+  const [policy, setPolicy] = useState({ id: 'draft-half-up-v1', scale: '2', significantDigits: '18', rounding: 'half-up', roundingStage: 'result' });
   const config = 'calculationConfig' in field ? field.calculationConfig : undefined;
   const execution = config?.execution?.language === 'reusable' ? config.execution : undefined;
   const { formFields, rowFields, rowTab } = calculationContext(schema, field.id);
@@ -59,8 +60,8 @@ export function ReusableFormulaEditor({ schema, field, organizationId, onReusabl
     const variableNames = variableKeys.split(',').map(value => value.trim()).filter(Boolean);
     if (!selectedKeys.length && !variableNames.length) throw new Error('Select an input field or add a variable.');
     if (variableNames.some(key => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) || new Set([...selectedKeys, ...variableNames]).size !== selectedKeys.length + variableNames.length) throw new Error('Variable names must be unique identifiers.');
-    if (!policy.id.trim() || !policy.scale.trim() || !policy.rounding) throw new Error('Set the approved decimal scale and rounding policy.');
-    return { expression: '', code: codeSource, codeLanguage, dependencies: [],
+    if (!policy.id.trim() || !policy.scale.trim() || !policy.rounding) throw new Error('Set a decimal scale and rounding policy. Confirm it before real use.');
+    return { expression: '', code: codeSource, codeLanguage, authoringMode, dependencies: [],
       parameters: [...selectedKeys, ...variableNames].map(key => ({ key, type: 'decimal', required: true })),
       output: { type: 'decimal', roundingScope: rowTab ? 'per-row' : 'form-result', policy: {
         id: policy.id, scale: Number(policy.scale), significantDigits: Number(policy.significantDigits),
@@ -231,6 +232,14 @@ export function ReusableFormulaEditor({ schema, field, organizationId, onReusabl
     </>}
     {rowTab && <p className="fb-help">Each {rowTab.title} row is calculated independently.</p>}
     {codeLanguage && <CodeEditorPanel open={codeOpen} onClose={() => setCodeOpen(false)} organizationId={organizationId ?? ''} language={codeLanguage} source={codeSource}
+      authoringMode={authoringMode} onModeChange={mode => { setAuthoringMode(mode); setCodeSource(mode === 'easy' ? 'return amount;' : 'function calculate(input) {\n  return input.fields.amount;\n}'); setPassed(false); }}
+      onSuggestInputs={inputs => { const keys = inputs.map(item => item.key); const fieldKeys = codeFields.map(item => item.ref.split('.').at(-1) ?? '');
+        setSelectedKeys(current => [...new Set([...current, ...keys.filter(key => fieldKeys.includes(key))])]);
+        setVariableKeys(current => [...new Set([...current.split(',').map(item => item.trim()).filter(Boolean), ...keys.filter(key => !fieldKeys.includes(key))])].join(', ')); }}
+      onTemplate={template => { setCodeSource(template.source); setCodeSamples(template.samples);
+        const keys = Object.keys(template.samples); const fieldKeys = codeFields.map(item => item.ref.split('.').at(-1) ?? '');
+        setSelectedKeys(keys.filter(key => fieldKeys.includes(key)));
+        setVariableKeys(keys.filter(key => !fieldKeys.includes(key)).join(', ')); setPassed(false); }}
       onSourceChange={source => { setCodeSource(source); setPassed(false); }}
       fields={codeFields.filter(item => selectedKeys.includes(item.ref.split('.').at(-1) ?? '')).map(item => ({ key: item.ref.split('.').at(-1) ?? '', label: item.label, scope: item.scope }))}
       variables={variableKeys.split(',').map(value => value.trim()).filter(Boolean).map(key => ({ key, label: key, scope: 'variable' }))} samples={codeSamples} onSampleChange={(key, value) => { setCodeSamples(current => ({ ...current, [key]: value })); setPassed(false); }}
@@ -238,7 +247,7 @@ export function ReusableFormulaEditor({ schema, field, organizationId, onReusabl
       <label className="block text-sm">Formula name<input className="mt-1 w-full rounded border p-2" value={codeName} onChange={event => setCodeName(event.target.value)} /></label>
       <fieldset className="space-y-1 text-sm"><legend className="font-semibold">Input fields</legend>{codeFields.map(item => { const key = item.ref.split('.').at(-1) ?? ''; return <label key={item.ref} className="block"><input type="checkbox" checked={selectedKeys.includes(key)} onChange={event => { setSelectedKeys(current => event.target.checked ? [...current, key] : current.filter(value => value !== key)); setPassed(false); }} /> {item.label} ({key})</label>; })}</fieldset>
       <label className="block text-sm">Variable names (comma separated)<input className="mt-1 w-full rounded border p-2" value={variableKeys} onChange={event => { setVariableKeys(event.target.value); setPassed(false); }} placeholder="threshold, rate" /></label>
-      <fieldset className="space-y-2 text-sm"><legend className="font-semibold">Approved decimal policy</legend><label className="block">Policy ID<input className="mt-1 w-full rounded border p-2" value={policy.id} onChange={event => { setPolicy({ ...policy, id: event.target.value }); setPassed(false); }} /></label><label className="block">Decimal places<input type="number" min="0" max="20" className="mt-1 w-full rounded border p-2" value={policy.scale} onChange={event => { setPolicy({ ...policy, scale: event.target.value }); setPassed(false); }} /></label><label className="block">Rounding<select className="mt-1 w-full rounded border p-2" value={policy.rounding} onChange={event => { setPolicy({ ...policy, rounding: event.target.value }); setPassed(false); }}><option value="">Choose approved rule</option><option value="half-up">Half up</option><option value="half-even">Half even</option><option value="down">Down</option><option value="floor">Floor</option><option value="ceil">Ceil</option></select></label></fieldset>
+      <fieldset className="space-y-2 text-sm"><legend className="font-semibold">Rounding policy (confirm before real use)</legend><label className="block">Policy ID<input className="mt-1 w-full rounded border p-2" value={policy.id} onChange={event => { setPolicy({ ...policy, id: event.target.value }); setPassed(false); }} /></label><label className="block">Decimal places<input type="number" min="0" max="20" className="mt-1 w-full rounded border p-2" value={policy.scale} onChange={event => { setPolicy({ ...policy, scale: event.target.value }); setPassed(false); }} /></label><label className="block">Rounding<select className="mt-1 w-full rounded border p-2" value={policy.rounding} onChange={event => { setPolicy({ ...policy, rounding: event.target.value }); setPassed(false); }}><option value="">Choose rounding method</option><option value="half-up">Half up</option><option value="half-even">Half even</option><option value="down">Down</option><option value="floor">Floor</option><option value="ceil">Ceil</option></select></label></fieldset>
     </CodeEditorPanel>}
   </section>;
 }

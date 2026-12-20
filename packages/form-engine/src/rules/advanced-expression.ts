@@ -168,7 +168,7 @@ export function validateDecimalPolicy(policy: DecimalCalculationPolicy): void {
     policy.scale < 0 ||
     policy.scale > 20 ||
     !Number.isInteger(policy.significantDigits) ||
-    policy.significantDigits < 20 ||
+    policy.significantDigits < 18 ||
     policy.significantDigits > 100 ||
     policy.significantDigits <= policy.scale ||
     !own(modes, policy.rounding) ||

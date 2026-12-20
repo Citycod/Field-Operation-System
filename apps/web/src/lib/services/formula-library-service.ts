@@ -12,7 +12,7 @@ import type { FormulaRepository } from '../repositories/formula-repository';
 import { hasPermission } from '../permissions/permissions';
 import { compileCustomCode, customCodeCompilerVersion, executeCustomCode, executePinnedCode, type CustomCodeLanguage, type CustomCodeOutputType } from './custom-code-service';
 
-export type FormulaDraftContent = Pick<FormulaVersionSnapshot, 'expression' | 'parameters' | 'output' | 'dependencies'> & { code?: string; codeLanguage?: 'javascript' | 'typescript' };
+export type FormulaDraftContent = Pick<FormulaVersionSnapshot, 'expression' | 'parameters' | 'output' | 'dependencies'> & { code?: string; codeLanguage?: 'javascript' | 'typescript'; authoringMode?: 'easy' | 'advanced' };
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -37,7 +37,10 @@ function assertSnapshot(row: FormulaVersionRow): FormulaVersionSnapshot {
   if (snapshot.engineVersion === 'quickjs-v1' &&
       (!snapshot.code || snapshot.source !== snapshot.code || !snapshot.codeLanguage ||
        !snapshot.compiledCode || snapshot.compiledJs !== snapshot.compiledCode ||
-       !snapshot.compilerVersion || snapshot.compiledCode !== compileCustomCode(snapshot.code, snapshot.codeLanguage))) {
+       !snapshot.compilerVersion || snapshot.compiledCode !== compileCustomCode(snapshot.code, snapshot.codeLanguage,
+         snapshot.authoringMode ?? 'advanced', snapshot.parameters.map(parameter => parameter.key)) ||
+       snapshot.compilerVersion !== customCodeCompilerVersion(snapshot.codeLanguage, snapshot.authoringMode ?? 'advanced') ||
+       (snapshot.authoringMode === 'easy' && snapshot.transformVersion !== 'easy-decimal-v1'))) {
     throw new Error(`FORMULA_INTEGRITY: Published code version ${row.id} differs from its compiled source.`);
   }
   return snapshot;
@@ -48,7 +51,7 @@ function snapshotFor(row: Pick<FormulaVersionRow, 'id' | 'formula_id' | 'version
   let compiledCode: string | undefined;
   if (customCode) {
     if (!content.codeLanguage) throw new Error('Custom code language is required.');
-    compiledCode = compileCustomCode(content.code!, content.codeLanguage);
+    compiledCode = compileCustomCode(content.code!, content.codeLanguage, content.authoringMode ?? 'advanced', content.parameters.map(parameter => parameter.key));
     if (content.dependencies.length) throw new Error('Custom code formulas cannot contain nested formula dependencies yet.');
   }
   const base = {
@@ -59,8 +62,9 @@ function snapshotFor(row: Pick<FormulaVersionRow, 'id' | 'formula_id' | 'version
     expression: customCode ? '' : content.expression,
     ...(customCode ? {
       code: content.code, source: content.code, codeLanguage: content.codeLanguage,
+      ...(content.authoringMode === 'easy' ? { authoringMode: 'easy' as const, transformVersion: 'easy-decimal-v1' } : {}),
       compiledCode, compiledJs: compiledCode,
-      compilerVersion: customCodeCompilerVersion(content.codeLanguage!),
+      compilerVersion: customCodeCompilerVersion(content.codeLanguage!, content.authoringMode ?? 'advanced'),
     } : {}),
     parameters: content.parameters,
     output: content.output,
@@ -116,6 +120,11 @@ export class FormulaLibraryService {
     if (!row || row.status !== 'draft') throw new Error('Formula draft not found.');
     const snapshot = assertSnapshot(row);
     if (snapshot.engineVersion !== 'quickjs-v1') throw new Error('Only code formula drafts require code testing.');
+    for (const parameter of snapshot.parameters) {
+      const value = inputs[parameter.key];
+      if (parameter.required && (value === undefined || value === null || value === ''))
+        throw new Error(`${parameter.key} is missing. Enter a sample value before testing.`);
+    }
     const inputHash = createHash('sha256').update(canonical(inputs)).digest('hex');
     try {
       const tested = await executeCustomCode(snapshot.compiledCode!, 'javascript', inputs, snapshot.output.type);
@@ -217,7 +226,7 @@ export class FormulaLibraryService {
     if (!row || row.status !== 'draft') throw new Error('Formula draft not found.');
     const snapshot = assertSnapshot(row);
     if (snapshot.engineVersion === 'quickjs-v1') {
-      compileCustomCode(snapshot.code!, snapshot.codeLanguage!);
+      compileCustomCode(snapshot.code!, snapshot.codeLanguage!, snapshot.authoringMode ?? 'advanced', snapshot.parameters.map(parameter => parameter.key));
       const attestation = (snapshot as FormulaVersionSnapshot & { testAttestation?: { sourceHash: string; passed: boolean } }).testAttestation;
       if (!attestation?.passed || attestation.sourceHash !== snapshot.contentHash) throw new Error('FORMULA_TEST_REQUIRED: Run a passing test for the current code source before publishing.');
     }

@@ -15,13 +15,14 @@ type Formula = { id: string; name: string; description: string };
 type Version = { id: string; status: 'draft' | 'published' | 'archived'; version_number: number; revoked_at: string | null; snapshot_jsonb: FormulaVersionSnapshot };
 type Catalog = { formula: Formula; versions: Version[] };
 type PolicyDraft = { id: string; scale: string; significantDigits: string; rounding: string; roundingStage: string };
-const emptyPolicy = (): PolicyDraft => ({ id: '', scale: '', significantDigits: '', rounding: '', roundingStage: '' });
+const emptyPolicy = (): PolicyDraft => ({ id: 'draft-half-up-v1', scale: '2', significantDigits: '18', rounding: 'half-up', roundingStage: 'result' });
 const fieldClass = 'mt-1 block h-9 w-full rounded border border-slate-300 bg-white px-2 text-sm';
 const buttonClass = 'rounded bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50';
 const quietButton = 'rounded border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 disabled:opacity-50';
 const emptyEditor = () => ({ name: '', description: '', expression: '', parameters: [] as FormulaParameter[], outputType: 'decimal' as FormulaValueType,
-  roundingScope: '' as '' | 'per-row' | 'form-result', policy: emptyPolicy(), dependencies: [] as NestedFormulaReference[],
-  mode: 'expression' as 'expression' | 'code', codeLanguage: 'javascript' as 'javascript' | 'typescript', code: 'function calculate(input) {\n  return input.amount;\n}' });
+  roundingScope: 'form-result' as '' | 'per-row' | 'form-result', policy: emptyPolicy(), dependencies: [] as NestedFormulaReference[],
+  mode: 'expression' as 'expression' | 'code', codeLanguage: 'javascript' as 'javascript' | 'typescript',
+  authoringMode: 'easy' as 'easy' | 'advanced', code: 'return amount;' });
 
 export default function FormulaLibraryPage() {
   const { activeOrganization, currentRole, isLoading } = useAuth();
@@ -44,6 +45,7 @@ export default function FormulaLibraryPage() {
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState('');
   const [codePanelOpen, setCodePanelOpen] = useState(false);
+  const [roundingOpen, setRoundingOpen] = useState(false);
 
   const request = useCallback(async (path: string, init?: RequestInit) => {
     const response = await fetch(path, { ...init, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
@@ -76,7 +78,7 @@ export default function FormulaLibraryPage() {
       parameters: structuredClone(snapshot.parameters), outputType: snapshot.output.type, roundingScope: snapshot.output.roundingScope ?? '',
       policy: { ...snapshot.output.policy, scale: String(snapshot.output.policy.scale), significantDigits: String(snapshot.output.policy.significantDigits) },
       dependencies: structuredClone(snapshot.dependencies), mode: snapshot.engineVersion === 'quickjs-v1' ? 'code' : 'expression',
-      codeLanguage: snapshot.codeLanguage ?? 'javascript', code: snapshot.code ?? '' });
+      codeLanguage: snapshot.codeLanguage ?? 'javascript', authoringMode: snapshot.authoringMode ?? 'advanced', code: snapshot.code ?? '' });
     setCodeTestPassed(Boolean((snapshot as FormulaVersionSnapshot & { testAttestation?: { passed?: boolean; sourceHash?: string } }).testAttestation?.passed &&
       (snapshot as FormulaVersionSnapshot & { testAttestation?: { passed?: boolean; sourceHash?: string } }).testAttestation?.sourceHash === snapshot.contentHash));
     setSamples({}); setResult('');
@@ -103,7 +105,16 @@ export default function FormulaLibraryPage() {
     const policy = { id: editor.policy.id.trim(), scale: Number(editor.policy.scale), significantDigits: Number(editor.policy.significantDigits),
       rounding: editor.policy.rounding as 'half-up' | 'half-even' | 'down' | 'floor' | 'ceil',
       roundingStage: editor.policy.roundingStage as 'each-operation' | 'result' };
-    if (!editor.policy.scale.trim() || !editor.policy.significantDigits.trim()) throw new Error('Enter a scale and significant digits.');
+    if (!policy.id) throw new Error('Policy ID is missing. Open Advanced rounding to enter it.');
+    if (!editor.policy.scale.trim() || !Number.isInteger(policy.scale) || policy.scale < 0 || policy.scale > 20)
+      throw new Error('Scale must be a whole number from 0 to 20. Open Advanced rounding.');
+    if (!editor.policy.significantDigits.trim() || !Number.isInteger(policy.significantDigits) || policy.significantDigits < 18 ||
+        policy.significantDigits > 100 || policy.significantDigits <= policy.scale)
+      throw new Error('Significant digits must be a whole number from 18 to 100 and greater than Scale. Open Advanced rounding.');
+    if (!['half-up', 'half-even', 'down', 'floor', 'ceil'].includes(policy.rounding))
+      throw new Error('Rounding method is invalid. Open Advanced rounding.');
+    if (!['result', 'each-operation'].includes(policy.roundingStage))
+      throw new Error('Round at is invalid. Open Advanced rounding.');
     validateDecimalPolicy(policy);
     if (editor.outputType === 'decimal' && !editor.roundingScope) throw new Error('Choose whether output rounding applies per grid row or to a form result.');
     const parameters = editor.parameters.map(parameter => ({ ...parameter,
@@ -112,7 +123,7 @@ export default function FormulaLibraryPage() {
     const roundingScope = editor.roundingScope || undefined;
     return { expression: editor.mode === 'code' ? '' : editor.expression, parameters, output: { type: editor.outputType, policy,
       roundingScope: editor.outputType === 'decimal' ? roundingScope : undefined }, dependencies: editor.mode === 'code' ? [] : editor.dependencies,
-      ...(editor.mode === 'code' ? { code: editor.code, codeLanguage: editor.codeLanguage } : {}) };
+      ...(editor.mode === 'code' ? { code: editor.code, codeLanguage: editor.codeLanguage, authoringMode: editor.authoringMode } : {}) };
   }
 
   async function run(action: () => Promise<unknown>, success: string) {
@@ -123,6 +134,7 @@ export default function FormulaLibraryPage() {
   }
 
   async function save() {
+    const sampleValues = samples;
     await run(async () => {
       const contract = content();
       if (selected && version?.status === 'draft') {
@@ -131,9 +143,11 @@ export default function FormulaLibraryPage() {
           await request(`/api/formulas/${encodeURIComponent(selected.id)}`, { method: 'PATCH', body: JSON.stringify({ organizationId: org, name: editor.name, description: editor.description }) });
         }
         await choose(selected.id);
+        setSamples(sampleValues);
       } else if (!selected) {
         const created = await request('/api/formulas', { method: 'POST', body: JSON.stringify({ organizationId: org, name: editor.name, description: editor.description, content: contract }) });
         await choose(created.formula.id);
+        setSamples(sampleValues);
       }
     }, 'Formula draft saved.');
   }
@@ -150,7 +164,6 @@ export default function FormulaLibraryPage() {
         const tested = await request('/api/formulas/test-code', { method: 'POST', body: JSON.stringify({ organizationId: org, draftVersionId: version.id, inputs }) });
         setResult(JSON.stringify(tested.value));
         setCodeTestPassed(tested.passed === true);
-        await choose(selected.id);
         return { result: String(tested.value), durationMs: tested.durationMs };
       }
       const root: FormulaVersionSnapshot = { id: 'local-draft-test', formulaId: selected?.id ?? 'local-formula-test', version: version?.version_number ?? 1,
@@ -225,16 +238,19 @@ export default function FormulaLibraryPage() {
               })}</div>;
           })}
         </section>
-        <section className="space-y-3 border-t border-slate-200 pt-3"><h3 className="font-semibold">Output and decimal policy</h3><p className="text-xs text-slate-500">Choose the approved precision and rounding rule for this business calculation. No tax or payroll rounding is assumed.</p>
+        <section className="space-y-3 border-t border-slate-200 pt-3"><h3 className="font-semibold">Output and decimal policy</h3><p className="text-xs text-slate-500">Default display: 2 decimals, 18 significant digits, half up at the final result. Confirm the policy with your business approver before real payroll.</p>
           <div className="grid gap-2 sm:grid-cols-3">
             <label className="text-sm">Output type<select className={fieldClass} value={editor.outputType} disabled={!editable} onChange={event => setEditor({ ...editor, outputType: event.target.value as FormulaValueType })}><option value="decimal">Decimal</option><option value="boolean">Boolean</option><option value="string">Text</option></select></label>
             <label className="text-sm">Output rounding scope<select className={fieldClass} value={editor.roundingScope} disabled={!editable || editor.outputType !== 'decimal'} onChange={event => setEditor({ ...editor, roundingScope: event.target.value as typeof editor.roundingScope })}><option value="">Choose</option><option value="per-row">Each grid row</option><option value="form-result">Form result or total</option></select></label>
+          </div>
+          <button type="button" className={quietButton} aria-expanded={roundingOpen} onClick={() => setRoundingOpen(!roundingOpen)}>Advanced rounding {roundingOpen ? '▴' : '▾'}</button>
+          {roundingOpen && <div className="grid gap-2 sm:grid-cols-3">
             <label className="text-sm">Policy ID<input className={fieldClass} value={editor.policy.id} disabled={!editable} onChange={event => setEditor({ ...editor, policy: { ...editor.policy, id: event.target.value } })} /></label>
             <label className="text-sm">Scale<input className={fieldClass} type="number" min="0" max="20" value={editor.policy.scale} disabled={!editable} onChange={event => setEditor({ ...editor, policy: { ...editor.policy, scale: event.target.value } })} /></label>
-            <label className="text-sm">Significant digits<input className={fieldClass} type="number" min="20" max="100" value={editor.policy.significantDigits} disabled={!editable} onChange={event => setEditor({ ...editor, policy: { ...editor.policy, significantDigits: event.target.value } })} /></label>
+            <label className="text-sm">Significant digits<input className={fieldClass} type="number" min="18" max="100" value={editor.policy.significantDigits} disabled={!editable} onChange={event => setEditor({ ...editor, policy: { ...editor.policy, significantDigits: event.target.value } })} /></label>
             <label className="text-sm">Rounding<select className={fieldClass} value={editor.policy.rounding} disabled={!editable} onChange={event => setEditor({ ...editor, policy: { ...editor.policy, rounding: event.target.value } })}><option value="">Choose</option><option value="half-up">Half up</option><option value="half-even">Half even</option><option value="down">Down</option><option value="floor">Floor</option><option value="ceil">Ceil</option></select></label>
             <label className="text-sm">Round at<select className={fieldClass} value={editor.policy.roundingStage} disabled={!editable} onChange={event => setEditor({ ...editor, policy: { ...editor.policy, roundingStage: event.target.value } })}><option value="">Choose</option><option value="result">Final result</option><option value="each-operation">Each operation</option></select></label>
-          </div>
+          </div>}
         </section>
         <section className="space-y-2 border-t border-slate-200 pt-3"><h3 className="font-semibold">Test with sample inputs</h3><p className="text-xs text-slate-500">Tests use the selected engine only; no submission or business record is created.</p>
         <div className="grid gap-2 sm:grid-cols-3">{editor.parameters.map(parameter => <label key={parameter.key} className="text-sm">{parameter.key || 'New input'}<input className={fieldClass} value={samples[parameter.key] ?? ''} onChange={event => { setSamples({ ...samples, [parameter.key]: event.target.value }); if (editor.mode === 'code') setCodeTestPassed(false); }} /></label>)}</div>
@@ -249,6 +265,12 @@ export default function FormulaLibraryPage() {
         {selected && version && !version.revoked_at && canManage && <div className="flex flex-wrap items-end gap-2 border-t border-red-200 pt-3"><label className="text-sm">Emergency revocation reason<input className={fieldClass} value={reason} onChange={event => setReason(event.target.value)} /></label><button type="button" className="rounded border border-red-300 px-3 py-2 text-sm text-red-800 disabled:opacity-50" disabled={busy || !reason.trim()} onClick={() => void run(async () => { await request(`/api/formula-versions/${encodeURIComponent(version.id)}`, { method: 'PATCH', body: JSON.stringify({ organizationId: org, action: 'revoke', reason }) }); await choose(selected.id); }, 'Version revoked. Affected submissions now fail clearly.')}>Revoke version</button></div>}
         {selected && canManage && <section className="space-y-2 border-t border-slate-200 pt-3"><h3 className="font-semibold">Use access</h3><p className="text-xs text-slate-500">Administrators can always author, publish, manage access and use formulas. Grant form users access by role.</p>{(['manager', 'employee'] as const).map(role => <label key={role} className="mr-5 inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={access.includes(role)} disabled={busy} onChange={event => void run(async () => { await request(`/api/formulas/${encodeURIComponent(selected.id)}/access`, { method: 'PUT', body: JSON.stringify({ organizationId: org, role, enabled: event.target.checked }) }); await choose(selected.id); }, 'Formula access updated.')} />{role}</label>)}</section>}
         <CodeEditorPanel open={codePanelOpen && editor.mode === 'code'} onClose={() => setCodePanelOpen(false)} organizationId={org} language={editor.codeLanguage} source={editor.code}
+          authoringMode={editor.authoringMode} onModeChange={authoringMode => { setEditor(current => ({ ...current, authoringMode,
+            code: authoringMode === 'advanced' ? 'function calculate(input) {\n  return input.fields.amount;\n}' : 'return amount;' })); setCodeTestPassed(false); }}
+          onSuggestInputs={inputs => setEditor(current => ({ ...current, parameters: [...current.parameters,
+            ...inputs.filter(item => !current.parameters.some(parameter => parameter.key === item.key))
+              .map(item => ({ key: item.key, type: item.type, required: true }))] }))}
+          onTemplate={template => { setEditor(current => ({ ...current, code: template.source, parameters: Object.keys(template.samples).map(key => ({ key, type: 'decimal' as const, required: true })) })); setSamples(template.samples); setCodeTestPassed(false); }}
           onSourceChange={code => { setEditor(current => ({ ...current, code })); setCodeTestPassed(false); }}
           fields={editor.parameters.filter(parameter => !editor.code.includes(`input.variables.${parameter.key}`) || editor.code.includes(`input.fields.${parameter.key}`)).map(parameter => ({ key: parameter.key, label: parameter.key, scope: 'field' }))}
           variables={editor.parameters.filter(parameter => editor.code.includes(`input.variables.${parameter.key}`)).map(parameter => ({ key: parameter.key, label: parameter.key, scope: 'variable' }))}

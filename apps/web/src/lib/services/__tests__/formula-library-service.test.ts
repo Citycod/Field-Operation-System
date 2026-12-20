@@ -46,6 +46,25 @@ const memberships = { findUserMembershipInOrg: async (id: string, o: string) => 
   ? { status: 'active', role_key: id === admin ? 'business_admin' : 'manager' } : null } as MembershipRepository;
 
 describe('tenant formula library', () => {
+  it('stores an Easy-mode transform, requires a passing test and rejects a changed artifact', async () => {
+    const repo = new MemoryFormulaRepository();
+    const service = new FormulaLibraryService(repo, memberships);
+    const created = await service.create(admin, org, 'Easy gross', 'TEST', {
+      expression: '', codeLanguage: 'javascript', authoringMode: 'easy', code: 'return basic + housing;',
+      parameters: [{ key: 'basic', type: 'decimal', required: true }, { key: 'housing', type: 'decimal', required: true }],
+      output: { type: 'decimal', policy, roundingScope: 'form-result' }, dependencies: [],
+    });
+    const snapshot = created.version.snapshot_jsonb as unknown as FormulaVersionSnapshot;
+    expect(snapshot.transformVersion).toBe('easy-decimal-v1');
+    expect(snapshot.compiledCode).toContain('__easy.plus');
+    await expect(service.publish(admin, org, created.version.id)).rejects.toThrow(/passing test/i);
+    await expect(service.testDraftCode(admin, org, created.version.id, { basic: '0.1' })).rejects.toThrow(/housing is missing/i);
+    expect((await service.testDraftCode(admin, org, created.version.id, { basic: '0.1', housing: '0.2' })).value).toBe('0.3');
+    await service.publish(admin, org, created.version.id);
+    expect((await service.testPinnedCode(admin, org, created.version.id, { basic: '0.1', housing: '0.2' })).value).toBe('0.30');
+    (repo.versions.get(created.version.id)!.snapshot_jsonb as unknown as FormulaVersionSnapshot).compiledCode = 'function calculate(){return "1";}';
+    await expect(service.testPinnedCode(admin, org, created.version.id, { basic: '0.1', housing: '0.2' })).rejects.toThrow(/INTEGRITY/);
+  });
   it('compiles, versions, tests and publishes an isolated TypeScript formula for form use', async () => {
     const repo = new MemoryFormulaRepository();
     const service = new FormulaLibraryService(repo, memberships);

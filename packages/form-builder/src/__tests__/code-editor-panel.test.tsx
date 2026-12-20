@@ -14,6 +14,21 @@ function Panel({ onTest = async () => ({ result: '120000.00', durationMs: 12 }) 
 }
 
 describe('shared code editor', () => {
+  it('offers Easy-mode payroll templates, suggestions and a visual rule builder', async () => {
+    const onTemplate = vi.fn(), onSuggestInputs = vi.fn();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ diagnostics: [], suggestedInputs: [{ key: 'income', type: 'decimal' }] }) })));
+    render(<CodeEditorPanel open onClose={() => {}} organizationId="org-1" language="javascript" source="return income;" onSourceChange={() => {}}
+      authoringMode="easy" onModeChange={() => {}} onSuggestInputs={onSuggestInputs} onTemplate={onTemplate}
+      fields={[]} variables={[]} samples={{}} onSampleChange={() => {}} onTest={async () => ({ result: '50.00' })} onSave={async () => {}} />);
+    expect(screen.getByRole('button', { name: 'Easy mode' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.change(screen.getByLabelText('Starter template'), { target: { value: 'paye' } });
+    expect(screen.getByText('TEST tax bands')).toBeTruthy();
+    expect(onTemplate).toHaveBeenCalledWith(expect.objectContaining({ expected: '50.00' }));
+    await waitFor(() => expect(screen.getByText(/Suggested inputs:/)).toBeTruthy(), { timeout: 3000 });
+    fireEvent.click(screen.getByRole('button', { name: 'Add suggested inputs' }));
+    expect(onSuggestInputs).toHaveBeenCalledWith([{ key: 'income', type: 'decimal' }]);
+    expect(screen.getByText('If / Else if / Else rule builder')).toBeTruthy();
+  });
   it('renders the full screen editor with input browser and controls', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ diagnostics: [] }) })));
     render(<Panel />);
