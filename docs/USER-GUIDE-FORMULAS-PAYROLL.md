@@ -286,3 +286,9 @@ Compensation profiles + verified statutory inputs + approved rules
 ```
 
 The code editor and preview share the server calculation path with submissions. Custom code runs in the isolated QuickJS worker with only declared JSON inputs and decimal arithmetic. Payroll retains its own authorization, tenant checks, audit history and finalization controls.
+
+## Document-style form layouts
+
+In **Form Builder → Design**, use the **Document layout** controls in the left palette. Click or drag **Document header**, **Info card**, **Tabbed section**, **Totals panel**, or **Action bar** into the canvas, then select the item to edit its properties. A document header uses your company name and configured logo; its prefix appears in numbers such as `DOC-2026-000001`. Numbers are assigned per company and year when an authenticated submission is saved. Existing forms keep their current layout unless you enable these options.
+
+Add one to three information cards for compact label and value groups. Give tabs icons as needed. In a Details/Grid tab, choose calculated form fields for **Sub total**, **Tax total**, and **Grand total**; calculate those fields from grid columns using the existing decimal-safe formula builder. Choose a currency field or use the company's currency. The server recalculates values before saving, so displayed totals are only a preview. The row menu offers duplicate, move, and delete when the tab permits editing. The action bar only shows actions supplied by the application and allowed by the current status and permissions.

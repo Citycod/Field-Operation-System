@@ -7,6 +7,8 @@ import type {
   DocumentsTabDefinition,
   OptionItem,
 } from "@field/form-engine";
+import { calculateGridTotals } from '@field/form-engine';
+import { formatDocumentMoney } from './document-layout';
 import type {
   RendererMode,
   RendererValue,
@@ -31,6 +33,7 @@ interface TabProps {
   errors: ValueError[];
   prefix: string;
   lookupProvider?: LookupProvider;
+  onOpenFile?: (uploadId: string) => void | Promise<void>;
   onLookupOptionsLoaded?: (
     fieldId: string,
     options: readonly OptionItem[],
@@ -38,8 +41,9 @@ interface TabProps {
 }
 export function DetailsTab({
   tab,
+  currencyCode = 'USD',
   ...p
-}: TabProps & { tab: DetailsTabDefinition }) {
+}: TabProps & { tab: DetailsTabDefinition; currencyCode?: string }) {
   const rows = entriesFor(p.value.details, tab.key);
   const c = tab.configuration;
   const readonly = p.mode === "readOnly";
@@ -54,6 +58,7 @@ export function DetailsTab({
       });
   };
   const columns = ordered(c.columns);
+  const totals = c.totals ? calculateGridTotals(tab, rows, p.value.fields) : null;
   return (
     <section className="fr-details" aria-label={tab.title}>
       <div className="fr-section-heading">
@@ -68,7 +73,7 @@ export function DetailsTab({
             disabled={c.maxRows !== undefined && rows.length >= c.maxRows}
             onClick={() => update({ type: "add", id: crypto.randomUUID() })}
           >
-            + Add row
+            + Add Item
           </Button>
         )}
       </div>
@@ -84,13 +89,14 @@ export function DetailsTab({
           <table>
             <thead>
               <tr>
+                <th scope="col">#</th>
                 {columns.map((col) => (
                   <th key={col.id} scope="col">
                     {col.label}
                     {col.required ? " *" : ""}
                   </th>
                 ))}
-                {!readonly && c.allowDelete === true && (
+                {!readonly && (c.allowDelete === true || c.allowEdit === true) && (
                   <th scope="col">Actions</th>
                 )}
               </tr>
@@ -98,6 +104,7 @@ export function DetailsTab({
             <tbody>
               {rows.map((row, i) => (
                 <tr key={row.id}>
+                  <th scope="row">{i + 1}</th>
                   {columns.map((col) => (
                     <td key={col.id}>
                       <FieldControl
@@ -127,18 +134,13 @@ export function DetailsTab({
                       />
                     </td>
                   ))}
-                  {!readonly && c.allowDelete === true && (
+                  {!readonly && (c.allowDelete === true || c.allowEdit === true) && (
                     <td>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`Delete row ${i + 1}`}
-                        disabled={rows.length <= (c.minRows ?? 0)}
-                        onClick={() => update({ type: "delete", id: row.id })}
-                      >
-                        Delete
-                      </Button>
+                      <details className="fr-row-actions"><summary aria-label={`Actions for row ${i + 1}`}>⋮</summary><div role="group" aria-label={`Row ${i + 1} actions`}>
+                        {c.allowAdd && c.allowEdit && <button type="button" disabled={c.maxRows !== undefined && rows.length >= c.maxRows} onClick={() => update({ type: 'duplicate', id: row.id, newId: crypto.randomUUID() })}>Duplicate</button>}
+                        {c.allowEdit && <><button type="button" disabled={i === 0} onClick={() => update({ type: 'move', id: row.id, direction: -1 })}>Move up</button><button type="button" disabled={i === rows.length - 1} onClick={() => update({ type: 'move', id: row.id, direction: 1 })}>Move down</button></>}
+                        {c.allowDelete && <button type="button" disabled={rows.length <= (c.minRows ?? 0)} onClick={() => update({ type: 'delete', id: row.id })}>Delete</button>}
+                      </div></details>
                     </td>
                   )}
                 </tr>
@@ -155,6 +157,11 @@ export function DetailsTab({
           )}
         </div>
       )}
+      {totals && ('error' in totals ? <p role="alert" className="fr-totals fr-totals-error">{totals.error}</p> : <dl className="fr-totals" aria-label="Totals">
+        <div><dt>Sub total</dt><dd>{formatDocumentMoney(totals.subtotal, currencyCode)}</dd></div>
+        {totals.tax !== undefined && <div><dt>Tax total</dt><dd>{formatDocumentMoney(totals.tax, currencyCode)}</dd></div>}
+        <div><dt>Grand total</dt><dd>{formatDocumentMoney(totals.grandTotal, currencyCode)}</dd></div>
+      </dl>)}
       <p className="fr-error">
         {p.errors.find((e) => e.path === `details.${tab.key}`)?.message}
       </p>
@@ -287,8 +294,7 @@ export function DocumentsTab({
           ? tab.allowedExtensions.join(", ").toUpperCase()
           : "All file types"}
         {tab.maxFileSizeMb ? ` · Up to ${tab.maxFileSizeMb} MB each` : ""}
-        {maxCount ? ` · Maximum ${maxCount}` : ""}. Files stay in this local
-        session.
+        {maxCount ? ` · Maximum ${maxCount}` : ""}. {p.mode === 'readOnly' ? 'Stored securely.' : 'Uploaded securely when you submit.'}
       </p>
       {p.mode !== "readOnly" && (
         <div className="fr-upload">
@@ -319,9 +325,9 @@ export function DocumentsTab({
       {!files.length && <p className="fr-empty">No documents selected.</p>}
       {files.map((f) => (
         <div className="fr-file" key={f.id}>
-          <span>
+          {p.mode === 'readOnly' && f.uploadId && p.onOpenFile ? <button type="button" onClick={() => void p.onOpenFile?.(f.uploadId!)} className="fr-file-open">Open {f.name} ({Math.ceil(f.size / 1024)} KB)</button> : <span>
             {f.name} <small>{Math.ceil(f.size / 1024)} KB</small>
-          </span>
+          </span>}
           {p.mode !== "readOnly" && tab.allowDeleteBeforeSubmit === true && (
             <Button
               type="button"

@@ -81,6 +81,10 @@ export function validateStructure(value: unknown): ValidationError[] {
       }
       columns(section.columns, `${p}.columns`, 'INVALID_SECTION_LAYOUT');
       if (section.width !== undefined && !['full', 'half', 'third', 'quarter'].includes(String(section.width))) fail(`${p}.width`, 'INVALID_SECTION_LAYOUT');
+      if (section.presentation !== undefined && record(section.presentation, `${p}.presentation`, 'INVALID_SECTION_LAYOUT')) {
+        if (section.presentation.kind !== 'infoCard') fail(`${p}.presentation.kind`, 'INVALID_SECTION_LAYOUT');
+        if (section.presentation.icon !== undefined && !['person', 'delivery', 'purchase', 'document'].includes(String(section.presentation.icon))) fail(`${p}.presentation.icon`, 'INVALID_SECTION_LAYOUT');
+      }
       if (array(section.fields, `${p}.fields`, 'INVALID_SECTION_LAYOUT')) section.fields.forEach((f, j) => field(f, `${p}.fields[${j}]`));
     });
   }
@@ -90,10 +94,21 @@ export function validateStructure(value: unknown): ValidationError[] {
     columns(value.header.columns, 'header.columns', 'INVALID_HEADER_LAYOUT');
     sections(value.header.sections, 'header.sections');
   }
+  if (value.layout !== undefined && record(value.layout, 'layout', 'INVALID_DOCUMENT_LAYOUT')) {
+    const layout = value.layout;
+    if (layout.documentHeader !== undefined && record(layout.documentHeader, 'layout.documentHeader', 'INVALID_DOCUMENT_LAYOUT')) {
+      booleans(layout.documentHeader, ['enabled'], 'layout.documentHeader', 'INVALID_DOCUMENT_LAYOUT', true);
+      booleans(layout.documentHeader, ['showLogo', 'showDate', 'showStatus'], 'layout.documentHeader', 'INVALID_DOCUMENT_LAYOUT');
+      if (layout.documentHeader.priorityFieldKey !== undefined && !text(layout.documentHeader.priorityFieldKey)) fail('layout.documentHeader.priorityFieldKey', 'INVALID_DOCUMENT_LAYOUT');
+    }
+    if (layout.detailsHeading !== undefined && typeof layout.detailsHeading !== 'string') fail('layout.detailsHeading', 'INVALID_DOCUMENT_LAYOUT');
+    if (layout.actionBar !== undefined && typeof layout.actionBar !== 'boolean') fail('layout.actionBar', 'INVALID_DOCUMENT_LAYOUT');
+  }
   if (array(value.tabs, 'tabs', 'INVALID_TAB')) value.tabs.forEach((tab, i) => {
     const p = `tabs[${i}]`;
     if (!record(tab, p, 'INVALID_TAB')) return;
     if (!text(tab.id) || !text(tab.key) || !integer(tab.order) || typeof tab.title !== 'string') fail(p, 'INVALID_TAB');
+    if (tab.icon !== undefined && !['items', 'accounting', 'vendor', 'shipping', 'justification', 'approvals', 'notes', 'attachments'].includes(String(tab.icon))) fail(`${p}.icon`, 'INVALID_TAB');
     if (tab.type === 'form') {
       columns(tab.columns, `${p}.columns`, 'INVALID_SECTION_LAYOUT');
       sections(tab.sections, `${p}.sections`);
@@ -104,6 +119,10 @@ export function validateStructure(value: unknown): ValidationError[] {
       for (const key of ['minRows', 'maxRows']) if (config[key] !== undefined && !integer(config[key])) fail(`${p}.configuration.${key}`, 'INVALID_DETAILS_CONFIG');
       if (typeof config.minRows === 'number' && typeof config.maxRows === 'number' && config.minRows > config.maxRows) fail(`${p}.configuration`, 'INVALID_DETAILS_CONFIG', 'minRows exceeds maxRows');
       if (array(config.columns, `${p}.configuration.columns`, 'INVALID_DETAILS_CONFIG')) config.columns.forEach((f, j) => field(f, `${p}.configuration.columns[${j}]`));
+      if (config.totals !== undefined && record(config.totals, `${p}.configuration.totals`, 'INVALID_DETAILS_TOTALS')) {
+        if (typeof config.totals.subtotalFieldKey !== 'string' || typeof config.totals.grandTotalFieldKey !== 'string') fail(`${p}.configuration.totals`, 'INVALID_DETAILS_TOTALS', 'Select subtotal and grand total calculated fields.');
+        for (const key of ['taxFieldKey', 'currencyFieldKey']) if (config.totals[key] !== undefined && !text(config.totals[key])) fail(`${p}.configuration.totals.${key}`, 'INVALID_DETAILS_TOTALS');
+      }
     }
     if (tab.type === 'notes') {
       booleans(tab, ['appendOnly', 'showAuthor', 'showTimestamp', 'allowAttachments'], p, 'INVALID_NOTES_CONFIG', true);

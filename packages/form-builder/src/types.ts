@@ -25,6 +25,7 @@ export interface BuilderMemberOption {
 
 export type BuilderSelection =
   | { kind: "header" }
+  | { kind: 'layout'; item: 'documentHeader' | 'tabs' | 'actionBar' }
   | {
       kind: "section";
       area: "header" | "tab";
@@ -64,6 +65,7 @@ export type BuilderModuleTab =
 export interface FormBuilderProps {
   initialSchema: FormSchemaV1;
   organizationId?: string | null;
+  company?: { name: string; logoUrl?: string | null; currencyCode?: string };
   onChange?: (schema: FormSchemaV1) => void;
   onSave?: (schema: FormSchemaV1) => unknown | Promise<unknown>;
   onPublish?: (

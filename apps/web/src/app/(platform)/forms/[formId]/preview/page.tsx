@@ -5,6 +5,7 @@ import Link from "next/link";
 import { FormRenderer, type LookupProvider } from "@field/form-renderer";
 import type { FormSchemaV1, OptionItem } from "@field/form-engine";
 import { useAuth } from "@/lib/auth/auth-context";
+import { useCompanyPresentation } from '@/lib/forms/use-company-presentation';
 import "@field/form-renderer/styles.css";
 
 type DeviceViewport = "desktop" | "tablet" | "mobile";
@@ -32,6 +33,7 @@ export default function PublishedFormPreviewPage({
   const { formId } = use(params);
   const { activeOrganization, isLoading: authLoading } = useAuth();
   const activeOrganizationId = activeOrganization?.id ?? null;
+  const company = useCompanyPresentation(activeOrganizationId, activeOrganization?.name);
 
   const [data, setData] = useState<PublishedFormResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -198,15 +200,16 @@ export default function PublishedFormPreviewPage({
           <div
             className={`w-full transition-all duration-200 ${
               viewport === "desktop"
-                ? "max-w-4xl"
+                ? "max-w-7xl"
                 : viewport === "tablet"
                   ? "max-w-[768px]"
                   : "max-w-[375px] border-8 border-slate-800 rounded-3xl p-3 bg-white shadow-2xl"
             }`}
           >
-            <div className="bg-white rounded-lg border border-slate-200 p-6 shadow-sm">
+            <div className="bg-white rounded-lg border border-slate-200 p-1 shadow-sm">
               <FormRenderer
                 schema={data.publishedVersion.schema_jsonb}
+                company={company}
                 mode="preview"
                 lookupProvider={lookupProvider}
               />

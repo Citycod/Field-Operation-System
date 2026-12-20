@@ -80,7 +80,7 @@ export interface AuthenticatedSubmissionDetailResult {
     fields: Record<string, unknown>;
     details: Record<string, Array<{ id: string; values: Record<string, unknown> }>>;
     notes: unknown[];
-    documents: unknown[];
+    documents: unknown[] | Record<string, unknown[]>;
   };
   approval?: SubmissionApprovalSummary | null;
 }
@@ -649,10 +649,41 @@ export class SubmissionService {
       if (field?.required && (!Array.isArray(sanitizedFields[key]) || (sanitizedFields[key] as unknown[]).length === 0))
         throw new Error(`FILE_REFERENCE_INVALID: ${key} requires a stored file.`);
     }
+    const documentTabs = schema.tabs.filter(tab => tab.type === 'documents');
+    const submittedDocuments = params.payload.documents ?? [];
+    if (!Array.isArray(submittedDocuments)) throw new Error('FILE_REFERENCE_INVALID: Documents must be a list of stored uploads.');
+    const documentRefs: Record<string, Array<{ uploadId: string }>> = {};
+    for (const raw of submittedDocuments) {
+      if (!raw || typeof raw !== 'object') throw new Error('FILE_REFERENCE_INVALID: Invalid document reference.');
+      const item = raw as { tabKey?: unknown; uploadId?: unknown };
+      const tab = documentTabs.find(candidate => candidate.key === item.tabKey);
+      if (!tab || typeof item.uploadId !== 'string') throw new Error('FILE_REFERENCE_INVALID: Document tab or upload is invalid.');
+      const key = `__documents:${tab.key}`;
+      (documentRefs[key] ??= []).push({ uploadId: item.uploadId });
+    }
+    const maxPerKey: Record<string, number> = {};
+    const allowedExtensions: Record<string, string[]> = {};
+    const maxBytes: Record<string, number> = {};
+    for (const tab of documentTabs) {
+      const key = `__documents:${tab.key}`;
+      if (tab.required && !documentRefs[key]?.length) throw new Error(`FILE_REFERENCE_INVALID: ${tab.title} requires an attachment.`);
+      maxPerKey[key] = tab.allowMultiple ? tab.maxFiles ?? 20 : 1;
+      allowedExtensions[key] = tab.allowedExtensions ?? [];
+      maxBytes[key] = Math.min(tab.maxFileSizeMb ?? 5, 5) * 1024 * 1024;
+    }
+    const fileRefs = { ...sanitizedFields, ...documentRefs };
+    const allFileKeys = [...fileKeys, ...documentTabs.map(tab => `__documents:${tab.key}`)];
     await verifyFormFileReferences({ organizationId: params.organizationId, formId: form.id,
-      userId: params.userId, fields: sanitizedFields, fileKeys });
+      userId: params.userId, fields: fileRefs, fileKeys: allFileKeys, maxPerKey, allowedExtensions, maxBytes });
 
-    const referenceNumber = this.generateReferenceNumber(schema);
+    const referenceNumber = schema.layout?.documentHeader?.enabled
+      ? await this.submissionRepository.nextDocumentNumber?.(
+        params.organizationId,
+        schema.settings.referenceNumber?.prefix ?? 'DOC',
+        schema.settings.referenceNumber?.sequenceLength ?? 6,
+      ) ?? null
+      : this.generateReferenceNumber(schema);
+    if (schema.layout?.documentHeader?.enabled && !referenceNumber) throw new Error('Document numbering is unavailable. Submission was not saved.');
     const workflowPlan = planWorkflowStart({
       schema,
       fieldValues: sanitizedFields,
@@ -665,10 +696,13 @@ export class SubmissionService {
     }
 
     const initialStatus = workflowPlan.triggered ? workflowPlan.nextStatus : 'submitted';
+    const storedDocuments = documentTabs.flatMap(tab => ((fileRefs[`__documents:${tab.key}`] ?? []) as Array<{ uploadId: string; sizeBytes: number; mimeType: string }>).map((ref, index) => ({
+      tabKey: tab.key, uploadId: ref.uploadId, name: `Attachment ${index + 1}`, size: ref.sizeBytes, type: ref.mimeType,
+    })));
     const dataJsonb = {
       fields: sanitizedFields,
       notes: sanitizedNotes,
-      documents: [],
+      documents: storedDocuments,
       ...(formulaProvenance.length ? { formulaProvenance } : {}),
     };
 
@@ -725,7 +759,7 @@ export class SubmissionService {
 
     // Note: submission.submitted and workflow.started for authenticated submissions are
     await bindFormFileReferences({ organizationId: params.organizationId, formId: form.id,
-      submissionId: submission.id, fields: sanitizedFields, fileKeys });
+      submissionId: submission.id, fields: fileRefs, fileKeys: allFileKeys });
     // recorded atomically by create_authenticated_submission and must not be duplicated here.
     return {
       submission,
@@ -1199,12 +1233,21 @@ export class SubmissionService {
     const rawDocs = Array.isArray(submission.data_jsonb?.documents)
       ? (submission.data_jsonb.documents as unknown[])
       : [];
+    const documentsMap: Record<string, Array<{ id: string; uploadId: string; name: string; size: number; type: string }>> = {};
+    for (const raw of rawDocs) {
+      if (!raw || typeof raw !== 'object') continue;
+      const doc = raw as { tabKey?: unknown; uploadId?: unknown; name?: unknown; size?: unknown; type?: unknown };
+      if (typeof doc.tabKey !== 'string' || typeof doc.uploadId !== 'string') continue;
+      (documentsMap[doc.tabKey] ??= []).push({ id: doc.uploadId, uploadId: doc.uploadId,
+        name: typeof doc.name === 'string' ? doc.name : 'Attachment', size: typeof doc.size === 'number' ? doc.size : 0,
+        type: typeof doc.type === 'string' ? doc.type : '' });
+    }
 
     const rendererValue = {
       fields: rawFields,
       details: detailsMap,
       notes: rawNotes,
-      documents: rawDocs,
+      documents: documentsMap,
     };
 
     return {

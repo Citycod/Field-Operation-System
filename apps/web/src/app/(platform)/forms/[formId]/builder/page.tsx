@@ -14,6 +14,7 @@ import {
 import type { FormSchemaV1, OptionItem } from "@field/form-engine";
 import type { LookupProvider } from "@field/form-renderer";
 import { useAuth } from "@/lib/auth/auth-context";
+import { useCompanyPresentation } from '@/lib/forms/use-company-presentation';
 import type { FormDraftResponse } from "@/lib/forms/contracts";
 import type { DataSourceSummary } from "@/lib/repositories/data-source-repository";
 import "@field/form-builder/styles.css";
@@ -26,6 +27,7 @@ export default function ProductionFormBuilderPage() {
   const formId = params.formId;
   const { activeOrganization, isLoading: authLoading } = useAuth();
   const activeOrganizationId = activeOrganization?.id ?? null;
+  const company = useCompanyPresentation(activeOrganizationId, activeOrganization?.name);
   const [data, setData] = useState<FormDraftResponse | null>(null);
   const [dataSources, setDataSources] = useState<BuilderDataSourceOption[]>([]);
   const [organizationMembers, setOrganizationMembers] = useState<BuilderMemberOption[]>([]);
@@ -543,6 +545,7 @@ export default function ProductionFormBuilderPage() {
           key={data.draft.id}
           initialSchema={data.draft.schema_jsonb as FormSchemaV1}
           organizationId={activeOrganizationId}
+          company={company}
           dataSources={dataSources}
           organizationMembers={organizationMembers}
           lookupProvider={lookupProvider}

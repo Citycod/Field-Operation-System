@@ -21,8 +21,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ fo
     const schema = published.publishedVersion.schema_jsonb;
     const fields = [...schema.header.sections.flatMap(section => section.fields),
       ...schema.tabs.flatMap(tab => tab.type === 'form' ? tab.sections.flatMap(section => section.fields) : [])];
-    if (!fields.some(field => field.key === fieldKey && field.type === 'file'))
-      return Response.json({ error: 'File field is not present in the published form.' }, { status: 422 });
+    if (!fields.some(field => field.key === fieldKey && field.type === 'file') &&
+      !schema.tabs.some(tab => tab.type === 'documents' && tab.key === fieldKey))
+      return Response.json({ error: 'File field or Documents tab is not present in the published form.' }, { status: 422 });
     const saved = await storeFormFile({ organizationId, formId, userId, bytes: new Uint8Array(await file.arrayBuffer()) });
     return Response.json(saved, { status: 201 });
   } catch (error) {

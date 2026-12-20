@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Badge, Button, LoadingState } from "@field/ui";
 import { FormRenderer, type LookupProvider, type RendererValue } from "@field/form-renderer";
+import { useCompanyPresentation } from '@/lib/forms/use-company-presentation';
 import type { OptionItem } from "@field/form-engine";
 import { useAuth } from "@/lib/auth/auth-context";
 import type { AuthenticatedSubmissionDetailResult } from "@/lib/services/submission-service";
@@ -35,7 +36,8 @@ export function SubmissionDetailDrawer({
   onClose,
   onDecisionComplete,
 }: SubmissionDetailDrawerProps) {
-  const { user } = useAuth();
+  const { user, activeOrganization } = useAuth();
+  const company = useCompanyPresentation(organizationId, activeOrganization?.name);
   const [data, setData] = useState<AuthenticatedSubmissionDetailResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -579,6 +581,11 @@ export function SubmissionDetailDrawer({
                   <FormRenderer
                     schema={data.formVersion.schema_jsonb}
                     mode="readOnly"
+                    company={company}
+                    document={{ number: data.submission.reference_number, date: data.submission.submitted_at ?? data.submission.created_at, status: data.submission.status,
+                      approvalSteps: approval?.stages.map(stage => { const decision = approval.decisions.find(item => item.stage_instance_id === stage.id); return { name: stage.stage_name, actor: decision?.approver_id, decision: decision?.decision, actedAt: decision?.created_at }; }) }}
+                    actions={{ canEdit: isReturnedRequester, onEdit: () => setIsEditingReturned(true), canViewApprovals: Boolean(approval?.instances.length), onViewApprovals: () => document.getElementById('submission-approval-history')?.scrollIntoView({ behavior: 'smooth' }) }}
+                    onOpenFile={async uploadId => { const response = await fetch(`/api/files/${encodeURIComponent(uploadId)}`); const body = await response.json(); if (!response.ok) { setError(body.error ?? 'File unavailable.'); return; } window.open(body.url, '_blank', 'noopener,noreferrer'); }}
                     value={data.rendererValue as unknown as RendererValue}
                     lookupProvider={lookupProvider}
                   />
@@ -590,6 +597,7 @@ export function SubmissionDetailDrawer({
             {!error && data && approval && approval.instances.length > 0 && (
               <section
                 aria-label="Approval history timeline"
+                id="submission-approval-history"
                 className="rounded-md border border-slate-200 bg-white p-4 shadow-2xs space-y-3"
               >
                 <div className="flex items-center justify-between border-b border-slate-100 pb-2">
