@@ -138,7 +138,7 @@ export function Sidebar({
       </div>
 
       {/* Fixed Navigation Links */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3 space-y-3.5">
+      <div role="region" aria-label="Navigation links" tabIndex={0} className="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3 space-y-3.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400">
         {NAV_ITEMS.map((section) => (
           <div key={section.category} className="space-y-0.5">
             <h2 className="px-3 pb-0.5 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
