@@ -114,7 +114,8 @@ export function OnboardingGuide({ organizationId, role, disabled = false }: Prop
       nextBtnText: 'Next', prevBtnText: 'Back', doneBtnText: 'Done', closeBtnLabel: 'Skip tour',
       allowKeyboardControl: true, animate: !reduceMotion, smoothScroll: !reduceMotion,
       popoverClass: 'fieldops-tour',
-      onNextClick: () => { if (instance.isLastStep()) { void save(key, 'completed'); instance.destroy(); } else instance.moveNext(); },
+      onNextClick: () => instance.moveNext(),
+      onDoneClick: () => { void save(key, 'completed'); instance.destroy(); },
       onCloseClick: () => { void save(key, 'skipped'); instance.destroy(); },
       onDestroyed: () => { if (guideRef.current === instance) guideRef.current = null; activeTour.current = null; },
     });
