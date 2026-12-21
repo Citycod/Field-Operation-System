@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { advanceWorkflowFromApproval, evaluateSchemaCalculations, validatePublishableSchema } from '@field/form-engine';
 import { buildPurchaseRequisitionSchema } from '../purchase-requisition-schema';
-import { renderPurchaseRequisitionPdf } from '../../documents/purchase-requisition-pdf';
+import { renderPurchaseRequisitionPdf, requisitionItemRows } from '../../documents/purchase-requisition-pdf';
 
 describe('purchase requisition template', () => {
   it('publishes and recomputes four item totals using decimal strings', () => {
@@ -17,6 +17,7 @@ describe('purchase requisition template', () => {
     expect(result.errors).toEqual([]);
     expect(result.fields).toMatchObject({ sub_total: '21.30', tax_total: '1.10', grand_total: '22.40' });
     expect(result.details.items.map(row => row.values.amount)).toEqual(['0.10', '0.20', '20.00', '1.00']);
+    expect(requisitionItemRows(schema, { [schema.tabs[0].id]: result.details.items })).toHaveLength(4);
     const below = advanceWorkflowFromApproval(schema.workflow, 'wf_step_approval_1', 'approved', { grand_total: '22.40' }, []);
     expect(below.resolvedSubmissionStatus).toBe('approved');
     const above = advanceWorkflowFromApproval(schema.workflow, 'wf_step_approval_1', 'approved', { grand_total: '22.41' }, []);

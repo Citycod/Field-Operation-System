@@ -2,6 +2,10 @@ import type { FormSchemaV1 } from '@field/form-engine';
 import { simplePdf } from './simple-pdf';
 
 type Row = { values: Record<string, unknown> };
+export function requisitionItemRows(schema: FormSchemaV1, details: Record<string, Row[]>): Row[] {
+  const tab = schema.tabs.find(item => item.type === 'details' && item.key === 'items');
+  return tab ? details[tab.id] ?? [] : [];
+}
 const clean = (value: unknown) => String(value ?? '').replace(/[\r\n]+/g, ' ').trim();
 const fit = (value: unknown, length: number) => clean(value).slice(0, length).padEnd(length);
 
