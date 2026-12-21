@@ -4,6 +4,7 @@ import { use, useCallback, useEffect, useState } from 'react';
 import { FormRenderer, type RendererValue } from '@field/form-renderer';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useCompanyPresentation } from '@/lib/forms/use-company-presentation';
+import { currentUserDefaultFields } from '@/lib/forms/current-user-defaults';
 import type { CodeCalculationRequest, FormSchemaV1 } from '@field/form-engine';
 import '@field/form-renderer/styles.css';
 
@@ -11,7 +12,7 @@ type Published = { form: { title: string }; publishedVersion: { schema_jsonb: Fo
 
 export default function FillFormPage({ params }: { params: Promise<{ formId: string }> }) {
   const { formId } = use(params);
-  const { activeOrganization } = useAuth();
+  const { activeOrganization, memberships, user } = useAuth();
   const org = activeOrganization?.id;
   const company = useCompanyPresentation(org, activeOrganization?.name);
   const [published, setPublished] = useState<Published | null>(null);
@@ -95,7 +96,10 @@ export default function FillFormPage({ params }: { params: Promise<{ formId: str
           } catch (caught) { setError(caught instanceof Error ? caught.message : 'File unavailable.'); }
         }}>Open receipt</button>)}
       </div>
-      : published ? <fieldset disabled={busy}><FormRenderer schema={published.publishedVersion.schema_jsonb} company={company} document={{ status: 'Draft' }} runCode={runCode} onSubmit={value => void submit(value)} /></fieldset>
+      : published ? <fieldset disabled={busy}><FormRenderer schema={published.publishedVersion.schema_jsonb}
+        initialValue={{ fields: currentUserDefaultFields(published.publishedVersion.schema_jsonb, user,
+          memberships.find(item => item.organization_id === org && item.user_id === user?.id)?.id), details: {}, notes: {}, documents: {} }}
+        company={company} document={{ status: 'Draft' }} runCode={runCode} onSubmit={value => void submit(value)} /></fieldset>
       : !error ? <p>Loading form…</p> : null}
     {busy && <p role="status">Uploading and submitting…</p>}
   </main>;

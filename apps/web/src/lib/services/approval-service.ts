@@ -63,6 +63,7 @@ const TERMINAL_SUBMISSION_STATUSES = new Set([
   'rejected',
   'archived',
   'completed',
+  'withdrawn',
 ]);
 
 export function collectSchemaFields(schema: FormSchemaV1): FieldDefinition[] {

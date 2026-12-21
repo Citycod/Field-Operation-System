@@ -21,6 +21,9 @@ export default function FormLibraryPage() {
   const [importError, setImportError] = useState<string | null>(null);
   const [creatingExpense, setCreatingExpense] = useState(false);
   const [creatingContract, setCreatingContract] = useState(false);
+  const [purchaseOpen, setPurchaseOpen] = useState(false);
+  const [purchaseThreshold, setPurchaseThreshold] = useState("");
+  const [creatingPurchase, setCreatingPurchase] = useState(false);
   useEffect(() => {
     if (authLoading) return;
     if (!activeOrganizationId) {
@@ -72,6 +75,10 @@ export default function FormLibraryPage() {
           </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+          <button type="button" disabled={!activeOrganizationId} onClick={() => setPurchaseOpen(true)}
+            className="inline-flex h-10 w-full items-center justify-center rounded border border-blue-300 bg-blue-50 px-4 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50 sm:h-9 sm:w-auto">
+            Create purchase requisition
+          </button>
           <button type="button" disabled={!activeOrganizationId || creatingContract}
             onClick={async () => {
               if (!activeOrganizationId) return;
@@ -126,6 +133,30 @@ export default function FormLibraryPage() {
           </Link>
         </div>
       </header>
+      {purchaseOpen && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="presentation">
+        <form role="dialog" aria-modal="true" aria-labelledby="purchase-title" className="w-full max-w-md space-y-4 rounded border border-slate-300 bg-white p-5 shadow-lg"
+          onSubmit={async event => {
+            event.preventDefault(); if (!activeOrganizationId || creatingPurchase) return;
+            setCreatingPurchase(true); setError('');
+            try {
+              const response = await fetch('/api/purchase-requisition-form', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ organizationId: activeOrganizationId, approvalThreshold: purchaseThreshold.trim() }) });
+              const body = await response.json(); if (!response.ok) throw new Error(body.error || 'Unable to create purchase requisition.');
+              router.push(`/forms/${encodeURIComponent(body.formId)}/builder`);
+            } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to create purchase requisition.'); }
+            finally { setCreatingPurchase(false); }
+          }}>
+          <h2 id="purchase-title" className="text-base font-bold text-slate-900">Purchase requisition</h2>
+          <p className="text-sm text-slate-600">Manager approval applies to every request. Enter the grand total above which an additional business administrator must approve.</p>
+          <label className="block text-sm font-medium">Extra approval threshold
+            <input aria-label="Extra approval threshold" required type="text" inputMode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" value={purchaseThreshold}
+              onChange={event => setPurchaseThreshold(event.target.value)} className="mt-1 h-10 w-full rounded border border-slate-300 px-3" placeholder="e.g. 500000.00" />
+          </label>
+          {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+          <div className="flex justify-end gap-2"><button type="button" onClick={() => { setPurchaseOpen(false); setError(''); }} className="rounded border border-slate-300 px-4 py-2 text-sm">Cancel</button>
+            <button disabled={creatingPurchase} className="rounded bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{creatingPurchase ? 'Creating…' : 'Create and publish'}</button></div>
+        </form>
+      </div>}
       {state === "loading" && (
         <div
           role="status"

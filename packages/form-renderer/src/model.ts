@@ -110,7 +110,9 @@ export function initialValue(schema: FormSchemaV1): RendererValue {
     allFields(schema).map((f) => {
       const d = f.defaultValue;
       const value: FieldValue =
-        typeof d === "string" || typeof d === "number" || typeof d === "boolean"
+        typeof d === 'string' && /^\{\{currentUser\.(?:name|email|membershipId)\}\}$/.test(d)
+          ? ''
+          : typeof d === "string" || typeof d === "number" || typeof d === "boolean"
           ? d
           : f.type === "checkbox"
             ? false
