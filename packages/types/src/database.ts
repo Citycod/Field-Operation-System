@@ -17,6 +17,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      user_onboarding_progress: {
+        Row: { user_id: string; organization_id: string; tour_key: string; state: string; updated_at: string }
+        Insert: { user_id: string; organization_id: string; tour_key: string; state: string; updated_at?: string }
+        Update: { user_id?: string; organization_id?: string; tour_key?: string; state?: string; updated_at?: string }
+        Relationships: []
+      }
       formula_definitions: FormulaTable<FormulaDefinitionRow>
       formula_versions: FormulaTable<FormulaVersionRow>
       formula_access: FormulaTable<FormulaAccessRow>
@@ -361,6 +367,18 @@ export type Database = {
         }
         Relationships: []
       }
+      submission_activity_notes: {
+        Row: { id: string; organization_id: string; submission_id: string; author_id: string; message: string; created_at: string }
+        Insert: { id?: string; organization_id: string; submission_id: string; author_id: string; message: string; created_at?: string }
+        Update: never
+        Relationships: []
+      }
+      payroll_activity_notes: {
+        Row: { id: string; organization_id: string; period_id: string; author_id: string; message: string; created_at: string }
+        Insert: { id?: string; organization_id: string; period_id: string; author_id: string; message: string; created_at?: string }
+        Update: never
+        Relationships: []
+      }
       audit_logs: {
         Row: {
           action: string
@@ -618,6 +636,18 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      withdraw_form_submission: {
+        Args: { p_organization_id: string; p_submission_id: string }
+        Returns: undefined
+      }
+      add_submission_activity_note: {
+        Args: { p_organization_id: string; p_submission_id: string; p_message: string }
+        Returns: string
+      }
+      add_payroll_activity_note: {
+        Args: { p_organization_id: string; p_period_id: string; p_message: string }
+        Returns: string
+      }
       payroll_finalize_write: {
         Args: { p_action: string; p_organization_id: string; p_actor_id: string; p_payload: Json }
         Returns: Json

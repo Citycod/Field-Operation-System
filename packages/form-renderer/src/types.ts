@@ -12,6 +12,7 @@ export interface LocalFile {
   size: number;
   type: string;
   file?: File;
+  uploadId?: string;
 }
 export type FieldValue = string | number | boolean | null | LocalFile[];
 export interface DetailRow {
@@ -55,4 +56,9 @@ export interface FormRendererProps {
   runCode?: (request: import('@field/form-engine').CodeCalculationRequest) => Promise<string | boolean>;
   lookupProvider?: LookupProvider;
   noteAuthor?: string;
+  /** Supplied by the authenticated host from organization settings. */
+  company?: { name: string; logoUrl?: string | null; currencyCode?: string };
+  document?: { number?: string | null; date?: string; status?: string; approvalSteps?: Array<{ name: string; actor?: string; decision?: string; actedAt?: string }> };
+  actions?: { canSaveDraft?: boolean; canEdit?: boolean; canWithdraw?: boolean; canViewApprovals?: boolean; onSaveDraft?: () => void; onEdit?: () => void; onWithdraw?: () => void; onViewApprovals?: () => void };
+  onOpenFile?: (uploadId: string) => void | Promise<void>;
 }

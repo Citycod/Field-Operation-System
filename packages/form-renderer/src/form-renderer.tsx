@@ -28,6 +28,7 @@ import {
 import { FieldControl } from "./fields";
 import { DetailsTab, NotesTab, DocumentsTab } from "./tabs";
 import { evaluateRendererCalculations, evaluateRendererCalculationsAsync } from './calculation-state';
+import { DocumentHeader, DocumentActions, formatDocumentMoney } from './document-layout';
 
 export function FormRenderer(props: FormRendererProps) {
   const inspected = useMemo(() => inspectSchema(props.schema), [props.schema]);
@@ -196,11 +197,17 @@ function ValidForm({
   function section(
     s: HeaderSectionDefinition | FormSectionDefinition,
     columns: number,
+    isHeader = false,
   ) {
+    const defaultHeaderWidth =
+      columns === 4 ? "quarter" : columns === 3 ? "third" : columns === 2 ? "half" : "full";
+    const presentation = isHeader ? (s as HeaderSectionDefinition).presentation : undefined;
+    const infoCard = presentation?.kind === 'infoCard';
+    const infoIcon = ({ person: '♙', delivery: '▣', purchase: '▤', document: '▦' } as const)[presentation?.icon ?? 'document'];
     return (
       <section
-        className="fr-section"
-        data-width={"width" in s ? s.width : undefined}
+        className={`fr-section ${infoCard ? 'fr-info-card' : ''}`}
+        data-width={isHeader ? (s as HeaderSectionDefinition).width ?? defaultHeaderWidth : undefined}
         key={s.id}
         aria-label={s.title}
       >
@@ -208,10 +215,11 @@ function ValidForm({
           <span className="fr-section-mark" aria-hidden="true">
             ▤
           </span>
-          <h3>{s.title}</h3>
+          <h3>{infoCard && <span className="fr-tab-icon" aria-hidden="true">{infoIcon}</span>}{s.title}</h3>
         </div>
         {s.fields.length ? (
-          fields(s.fields, "columns" in s ? (s.columns ?? columns) : columns)
+          infoCard && readonly ? <div className="fr-fields">{ordered(s.fields).map(field => <div key={field.id} className="fr-read-value"><strong>{field.label}</strong><span>{field.type === 'currency' && typeof value.fields[field.key] === 'string' ? formatDocumentMoney(value.fields[field.key] as string, props.company?.currencyCode ?? 'USD') : String(value.fields[field.key] ?? '—')}</span></div>)}</div>
+            : fields(s.fields, "columns" in s ? (s.columns ?? columns) : columns)
         ) : (
           <p className="fr-empty">No fields configured.</p>
         )}
@@ -221,7 +229,7 @@ function ValidForm({
   return (
     <form
       ref={formRef}
-      className="fr-root"
+      className={`fr-root ${readonly ? "fr-readonly" : ""}`}
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
@@ -250,7 +258,8 @@ function ValidForm({
         }
       }}
     >
-      <header className="fr-title">
+      {schema.layout?.documentHeader?.enabled && <DocumentHeader schema={schema} company={props.company} document={props.document} priority={String(value.fields[schema.layout.documentHeader.priorityFieldKey ?? ''] ?? '')} />}
+      {!schema.layout?.documentHeader?.enabled && <header className="fr-title">
         <div className="fr-title-icon" aria-hidden="true">
           ▤
         </div>
@@ -265,7 +274,7 @@ function ValidForm({
               ? "Read only"
               : "Local form"}
         </span>
-      </header>
+      </header>}
       {mode === "preview" && (
         <p className="fr-notice">
           Preview only. Entries, notes and selected files are not saved.
@@ -314,15 +323,13 @@ function ValidForm({
           </ul>
         </div>
       )}
-      <div className="fr-header" aria-label="Main information">
-        {schema.header.sections.length ? (
-          ordered(schema.header.sections).map((s) =>
-            section(s, schema.header.columns ?? 2),
-          )
-        ) : (
-          <p className="fr-empty">No header fields configured.</p>
-        )}
-      </div>
+      {schema.header.sections.some(s => s.presentation?.kind === 'infoCard') && <div className="fr-info-cards" aria-label="Information cards">
+        {ordered(schema.header.sections).filter(s => s.presentation?.kind === 'infoCard').map(s => section(s, 3, true))}
+      </div>}
+      {(schema.header.sections.length === 0 || schema.header.sections.some(s => s.presentation?.kind !== 'infoCard')) && <div className="fr-header" aria-label="Main information">
+        {schema.header.sections.length ? ordered(schema.header.sections).filter(s => s.presentation?.kind !== 'infoCard').map(s => section(s, schema.header.columns ?? 2, true)) : <p className="fr-empty">No header fields configured.</p>}
+      </div>}
+      {schema.layout?.detailsHeading && <h2 className="fr-tab-heading">{schema.layout.detailsHeading}</h2>}
       {!!tabs.length && (
         <div className="fr-tabs" role="tablist" aria-label="Form sections">
           {tabs.map((t, i) => (
@@ -350,7 +357,7 @@ function ValidForm({
                   ?.focus();
               }}
             >
-              {t.title}
+              {t.icon && <span className="fr-tab-icon" aria-hidden="true">{({ items: '▤', accounting: '▥', vendor: '♙', shipping: '▣', justification: '≡', approvals: '✓', notes: '✎', attachments: '⌁' } as const)[t.icon]}</span>}{t.title}
               {errors.some((e) => e.tabId === t.id) && (
                 <span className="fr-required" aria-hidden="true">
                   {" "}
@@ -381,6 +388,7 @@ function ValidForm({
             <DetailsTab
               decimalInputs={decimalInputs}
               tab={t}
+              currencyCode={String(value.fields[t.configuration.totals?.currencyFieldKey ?? ''] || props.company?.currencyCode || 'USD')}
               value={value}
               mode={mode}
               onChange={update}
@@ -390,6 +398,7 @@ function ValidForm({
               onLookupOptionsLoaded={handleLookupOptionsLoaded}
             />
           )}
+          {t.icon === 'approvals' && props.document?.approvalSteps && <ol className="fr-approvals">{props.document.approvalSteps.map((step, index) => <li key={`${step.name}-${index}`}>{step.name}: {step.decision ?? 'Pending'}{step.actor ? ` · ${step.actor}` : ''}{step.actedAt ? ` · ${new Date(step.actedAt).toLocaleString()}` : ''}</li>)}</ol>}
           {t.type === "notes" && (
             <NotesTab
               tab={t}
@@ -404,6 +413,7 @@ function ValidForm({
           {t.type === "documents" && (
             <DocumentsTab
               tab={t}
+              onOpenFile={props.onOpenFile}
               value={value}
               mode={mode}
               onChange={update}
@@ -427,6 +437,7 @@ function ValidForm({
           </Button>
         )}
       </footer>
+      {schema.layout?.actionBar && <DocumentActions status={props.document?.status} actions={props.actions} />}
     </form>
   );
 }

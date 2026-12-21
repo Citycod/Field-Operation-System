@@ -166,6 +166,7 @@ function Toggle({
 export function FormBuilder({
   initialSchema,
   organizationId,
+  company,
   onChange,
   onSave,
   onPublish,
@@ -292,6 +293,29 @@ export function FormBuilder({
     onChange?.(next);
     setValidation(null);
     setNotice("Unsaved local changes");
+  };
+
+  const addLayoutItem = (item: 'documentHeader' | 'infoCard' | 'tabs' | 'totals' | 'actionBar') => {
+    if (item === 'infoCard') {
+      const id = idFactory.current('section');
+      const key = generateUniqueFieldKey('information', allSectionKeys);
+      const card = createSection('header', id, key, schema.header.sections.length) as HeaderSectionDefinition;
+      update({ ...schema, header: { ...schema.header, sections: [...schema.header.sections, { ...card, title: 'Information', presentation: { kind: 'infoCard', icon: 'document' } }] } });
+      setSelection({ kind: 'section', area: 'header', sectionId: id });
+      return;
+    }
+    if (item === 'totals') {
+      if (activeTab?.type !== 'details') { setNotice('Select a Details/Grid tab before adding totals.'); return; }
+      update({ ...schema, tabs: schema.tabs.map(tab => tab.id === activeTab.id && tab.type === 'details' ? { ...tab, configuration: { ...tab.configuration, totals: tab.configuration.totals ?? { subtotalFieldKey: '', grandTotalFieldKey: '' } } } : tab) });
+      setSelection({ kind: 'tab', tabId: activeTab.id });
+      return;
+    }
+    const layout = { ...schema.layout };
+    if (item === 'documentHeader') layout.documentHeader = { enabled: true, showLogo: true, showDate: true, showStatus: true };
+    if (item === 'tabs') layout.detailsHeading = 'Details';
+    if (item === 'actionBar') layout.actionBar = true;
+    update({ ...schema, layout, settings: item === 'documentHeader' ? { ...schema.settings, referenceNumber: { ...schema.settings.referenceNumber, enabled: true, prefix: schema.settings.referenceNumber?.prefix ?? 'DOC', sequenceLength: schema.settings.referenceNumber?.sequenceLength ?? 6 } } : schema.settings });
+    setSelection({ kind: 'layout', item });
   };
 
   const allTabKeys = schema.tabs.map((tab) => tab.key);
@@ -1457,6 +1481,8 @@ export function FormBuilder({
                   </div>
                   <div className="fb-structure">
                     <h3>Structure</h3>
+                    <p className="fb-help">Document layout</p>
+                    {([['documentHeader', 'Document header'], ['infoCard', 'Info card'], ['tabs', 'Tabbed section'], ['totals', 'Totals panel'], ['actionBar', 'Action bar']] as const).map(([item, label]) => <button key={item} type="button" draggable onDragStart={event => event.dataTransfer.setData('application/x-fb-layout', item)} onClick={() => addLayoutItem(item)}>＋ {label}</button>)}
                     <button type="button" onClick={() => addSection("header")}>
                       ＋ Header section
                     </button>
@@ -1497,6 +1523,8 @@ export function FormBuilder({
                   </div>
                   <section
                     className={`fb-header-card ${selection.kind === "header" ? "is-selected" : ""}`}
+                    onDragOver={event => { if (event.dataTransfer.types.includes('application/x-fb-layout')) event.preventDefault(); }}
+                    onDrop={event => { const item = event.dataTransfer.getData('application/x-fb-layout'); if (item === 'documentHeader' || item === 'infoCard') { event.preventDefault(); event.stopPropagation(); addLayoutItem(item); } }}
                     onClick={() => setSelection({ kind: "header" })}
                   >
                     <div className="fb-card-title">
@@ -1608,7 +1636,7 @@ export function FormBuilder({
                     </button>
                   </div>
 
-                  <section className="fb-tab-canvas" aria-label="Active tab canvas">
+                  <section className="fb-tab-canvas" aria-label="Active tab canvas" onDragOver={event => { if (event.dataTransfer.types.includes('application/x-fb-layout')) event.preventDefault(); }} onDrop={event => { const item = event.dataTransfer.getData('application/x-fb-layout'); if (item === 'tabs' || item === 'totals' || item === 'actionBar') { event.preventDefault(); event.stopPropagation(); addLayoutItem(item); } }}>
                     {!activeTab && (
                       <div className="fb-empty fb-large-empty">
                         No tabs configured. Add a tab to continue.
@@ -1680,6 +1708,7 @@ export function FormBuilder({
                     </div>
                     <FormRenderer
                       schema={schema}
+                      company={company}
                       mode="preview"
                       runCode={request => runCodePreview(organizationId, request)}
                       lookupProvider={lookupProvider ?? (async () => [])}
@@ -1695,6 +1724,7 @@ export function FormBuilder({
                   {selection.kind === "header" && (
                     <HeaderProperties schema={schema} update={update} />
                   )}
+                  {selection.kind === 'layout' && <DocumentLayoutProperties schema={schema} item={selection.item} update={update} />}
                   {selection.kind === "section" && selectedSection && (
                     <SectionProperties
                       section={selectedSection}
@@ -1744,6 +1774,7 @@ export function FormBuilder({
                     <TabProperties
                       tab={selectedTab}
                       onChange={(changes) => mutateTab(selectedTab.id, changes)}
+                      formFields={schema.header.sections.flatMap(section => section.fields).concat(schema.tabs.flatMap(tab => tab.type === 'form' ? tab.sections.flatMap(section => section.fields) : []))}
                       onMove={(direction) => reorderTab(selectedTab.id, direction)}
                       onRemove={() => removeTab(selectedTab.id)}
                     />
@@ -2023,6 +2054,7 @@ export function FormBuilder({
           <div className="fb-preview-body">
             <FormRenderer
               schema={schema}
+              company={company}
               mode="preview"
               runCode={request => runCodePreview(organizationId, request)}
               lookupProvider={lookupProvider ?? (async () => [])}
@@ -2553,6 +2585,26 @@ function ActiveTabCanvas({
   );
 }
 
+function DocumentLayoutProperties({ schema, item, update }: { schema: FormSchemaV1; item: 'documentHeader' | 'tabs' | 'actionBar'; update: (schema: FormSchemaV1) => void }) {
+  const layout = schema.layout ?? {};
+  const document = layout.documentHeader ?? { enabled: false };
+  const changeDocument = (changes: Partial<NonNullable<NonNullable<FormSchemaV1['layout']>['documentHeader']>>) => update({ ...schema, layout: { ...layout, documentHeader: { ...document, ...changes } } });
+  const formFields = schema.header.sections.flatMap(section => section.fields).concat(schema.tabs.flatMap(tab => tab.type === 'form' ? tab.sections.flatMap(section => section.fields) : []));
+  return <div className="fb-property-form"><h3>{item === 'documentHeader' ? 'Document header' : item === 'tabs' ? 'Tabbed section' : 'Action bar'}</h3>
+    {item === 'documentHeader' && <>
+      <Toggle label="Show document header" checked={document.enabled} onChange={enabled => changeDocument({ enabled })} />
+      <Toggle label="Show company logo" checked={document.showLogo !== false} onChange={showLogo => changeDocument({ showLogo })} />
+      <Toggle label="Show date" checked={document.showDate !== false} onChange={showDate => changeDocument({ showDate })} />
+      <Toggle label="Show status" checked={document.showStatus !== false} onChange={showStatus => changeDocument({ showStatus })} />
+      <label>Document prefix<input aria-label="Document prefix" value={schema.settings.referenceNumber?.prefix ?? 'DOC'} onChange={event => update({ ...schema, settings: { ...schema.settings, referenceNumber: { ...schema.settings.referenceNumber, enabled: true, prefix: event.target.value.toUpperCase(), sequenceLength: schema.settings.referenceNumber?.sequenceLength ?? 6 } } })} /></label>
+      <p className="fb-help">Numbers use company, year, and a sequence: PR-2026-000001. Assigned when submitted.</p>
+      <label>Priority field<select aria-label="Priority field" value={document.priorityFieldKey ?? ''} onChange={event => changeDocument({ priorityFieldKey: event.target.value || undefined })}><option value="">None</option>{formFields.map(field => <option key={field.id} value={field.key}>{field.label} ({field.key})</option>)}</select></label>
+    </>}
+    {item === 'tabs' && <label>Section heading<input aria-label="Section heading" value={layout.detailsHeading ?? ''} onChange={event => update({ ...schema, layout: { ...layout, detailsHeading: event.target.value } })} /></label>}
+    {item === 'actionBar' && <><Toggle label="Show action bar" checked={layout.actionBar ?? false} onChange={actionBar => update({ ...schema, layout: { ...layout, actionBar } })} /><p className="fb-help">The host shows actions only when status and permissions allow them.</p></>}
+  </div>;
+}
+
 function HeaderProperties({
   schema,
   update,
@@ -2655,6 +2707,9 @@ function SectionProperties({
   return (
     <div className="fb-property-form">
       <h3>Section properties</h3>
+      {area === 'header' && <><Toggle label="Display as info card" checked={(section as HeaderSectionDefinition).presentation?.kind === 'infoCard'} onChange={enabled => onChange({ presentation: enabled ? { kind: 'infoCard', icon: 'document' } : undefined })} />
+        {(section as HeaderSectionDefinition).presentation?.kind === 'infoCard' && <label>Card icon<select aria-label="Card icon" value={(section as HeaderSectionDefinition).presentation?.icon ?? 'document'} onChange={event => onChange({ presentation: { kind: 'infoCard', icon: event.target.value as 'person' | 'delivery' | 'purchase' | 'document' } })}>{(['person', 'delivery', 'purchase', 'document'] as const).map(icon => <option key={icon} value={icon}>{icon}</option>)}</select></label>}
+      </>}
       <label>
         Title
         <input
@@ -3761,11 +3816,13 @@ function FieldProperties({
 
 function TabProperties({
   tab,
+  formFields,
   onChange,
   onMove,
   onRemove,
 }: {
   tab: FormTabUnion;
+  formFields: FieldDefinition[];
   onChange: (changes: Partial<FormTabUnion>) => void;
   onMove: (direction: -1 | 1) => void;
   onRemove: () => void;
@@ -3785,6 +3842,7 @@ function TabProperties({
         Tab type
         <input aria-label="Tab type" value={TAB_LABELS[tab.type]} readOnly />
       </label>
+      <label>Tab icon<select aria-label="Tab icon" value={tab.icon ?? ''} onChange={event => onChange({ icon: (event.target.value || undefined) as FormTabUnion['icon'] })}><option value="">None</option>{(['items', 'accounting', 'vendor', 'shipping', 'justification', 'approvals', 'notes', 'attachments'] as const).map(icon => <option key={icon} value={icon}>{icon}</option>)}</select></label>
       {tab.type === "form" && (
         <label>
           Columns
@@ -3805,6 +3863,11 @@ function TabProperties({
       )}
       {tab.type === "details" && (
         <>
+          <Toggle label="Show totals panel" checked={!!tab.configuration.totals} onChange={enabled => onChange({ configuration: { ...tab.configuration, totals: enabled ? tab.configuration.totals ?? { subtotalFieldKey: '', grandTotalFieldKey: '' } : undefined } } as Partial<FormTabUnion>)} />
+          {tab.configuration.totals && <div className="fb-property-form"><p className="fb-help">Bind totals to calculated form fields. The server recomputes them before saving.</p>
+            {([['subtotalFieldKey', 'Sub total'], ['taxFieldKey', 'Tax total'], ['grandTotalFieldKey', 'Grand total']] as const).map(([key, label]) => <label key={key}>{label}<select aria-label={label} value={tab.configuration.totals?.[key] ?? ''} onChange={event => onChange({ configuration: { ...tab.configuration, totals: { ...tab.configuration.totals!, [key]: event.target.value || undefined } } } as Partial<FormTabUnion>)}><option value="">Select field</option>{formFields.filter(field => field.type === 'calculated').map(field => <option key={field.id} value={field.key}>{field.label} ({field.key})</option>)}</select></label>)}
+            <label>Currency field<select aria-label="Currency field" value={tab.configuration.totals.currencyFieldKey ?? ''} onChange={event => onChange({ configuration: { ...tab.configuration, totals: { ...tab.configuration.totals!, currencyFieldKey: event.target.value || undefined } } } as Partial<FormTabUnion>)}><option value="">Company currency</option>{formFields.filter(field => field.type === 'dropdown' || field.type === 'text').map(field => <option key={field.id} value={field.key}>{field.label} ({field.key})</option>)}</select></label>
+          </div>}
           <Toggle
             label="Allow adding rows"
             checked={tab.configuration.allowAdd ?? false}

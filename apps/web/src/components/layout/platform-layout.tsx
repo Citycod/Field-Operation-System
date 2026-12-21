@@ -17,6 +17,7 @@ import { Badge, Button } from "@field/ui";
 import type { OrganizationProfile } from "@field/types";
 import { Sidebar } from "../navigation/sidebar";
 import { useAuth } from "@/lib/auth/auth-context";
+import { OnboardingGuide } from "@/components/onboarding/onboarding-guide";
 
 export function PlatformLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -253,6 +254,7 @@ export function PlatformLayout({ children }: { children: React.ReactNode }) {
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               ref={menuButtonRef}
+              data-tour="mobile-menu"
               type="button"
               aria-label={
                 navigationOpen
@@ -285,6 +287,7 @@ export function PlatformLayout({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex shrink-0 items-center gap-1 sm:gap-3">
+            {activeOrganization && user && <OnboardingGuide organizationId={activeOrganization.id} role={currentRole} disabled={isLoading || Boolean(orgProfile?.requires_onboarding && !orgProfile.onboarding_completed)} />}
             <button
               type="button"
               aria-label="Notifications"

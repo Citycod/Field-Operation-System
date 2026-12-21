@@ -1,4 +1,5 @@
 import { FieldDefinition } from '../schema/fields';
+import Decimal from 'decimal.js';
 import { RuleActionType, RuleCondition, RuleDefinition, RuleOperator } from '../schema/rules';
 
 export interface FieldRuleState {
@@ -29,6 +30,14 @@ export function isValueEmpty(val: unknown): boolean {
   if (typeof val === 'string') return val.trim().length === 0;
   if (Array.isArray(val)) return val.length === 0;
   return false;
+}
+
+function decimalCompare(left: unknown, right: unknown): number | null {
+  const numeric = (value: unknown) =>
+    (typeof value === 'number' && Number.isFinite(value)) ||
+    (typeof value === 'string' && /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(value.trim()));
+  if (!numeric(left) || !numeric(right)) return null;
+  return new Decimal(String(left)).comparedTo(new Decimal(String(right)));
 }
 
 /**
@@ -84,14 +93,8 @@ export function evaluateCondition(currentValue: unknown, operator: RuleOperator,
       return !evaluateCondition(currentValue, 'equals', targetValue);
 
     case 'greaterThan': {
-      if (typeof currentValue === 'number' && typeof targetValue === 'number') {
-        return currentValue > targetValue;
-      }
-      const numCur = Number(currentValue);
-      const numTar = Number(targetValue);
-      if (!isNaN(numCur) && !isNaN(numTar) && currentValue !== '' && targetValue !== '') {
-        return numCur > numTar;
-      }
+      const comparison = decimalCompare(currentValue, targetValue);
+      if (comparison !== null) return comparison > 0;
       // Date comparison
       if (typeof currentValue === 'string' && typeof targetValue === 'string') {
         const dCur = Date.parse(currentValue);
@@ -102,14 +105,8 @@ export function evaluateCondition(currentValue: unknown, operator: RuleOperator,
     }
 
     case 'lessThan': {
-      if (typeof currentValue === 'number' && typeof targetValue === 'number') {
-        return currentValue < targetValue;
-      }
-      const numCur = Number(currentValue);
-      const numTar = Number(targetValue);
-      if (!isNaN(numCur) && !isNaN(numTar) && currentValue !== '' && targetValue !== '') {
-        return numCur < numTar;
-      }
+      const comparison = decimalCompare(currentValue, targetValue);
+      if (comparison !== null) return comparison < 0;
       // Date comparison
       if (typeof currentValue === 'string' && typeof targetValue === 'string') {
         const dCur = Date.parse(currentValue);

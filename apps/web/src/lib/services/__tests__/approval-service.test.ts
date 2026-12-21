@@ -636,6 +636,17 @@ describe('Phase 6B / 7B — Runtime Workflow & Approval Execution', () => {
     );
   });
 
+  it('rejects a decision on a withdrawn requisition even if a stale stage is still active', async () => {
+    seedForm('form_purchase_withdrawn', orgA, createDefaultFlowWorkflow('Purchase requisition'));
+    const submitted = await submissionService.submitAuthenticatedForm({ userId: requesterA,
+      organizationId: orgA, formId: 'form_purchase_withdrawn', payload: { fields: { title: 'Supplies', amount: 25 } } });
+    const task = (await approvalService.listMyPendingApprovals({ userId: managerA, organizationId: orgA }))[0];
+    const stored = submissionRepo.submissions.get(submitted.submission.id)!;
+    submissionRepo.submissions.set(stored.id, { ...stored, status: 'withdrawn' });
+    await expect(approvalService.decideStage({ userId: managerA, organizationId: orgA,
+      stageInstanceId: task.stage.id, decision: 'approved' })).rejects.toThrow('SUBMISSION_ALREADY_TERMINAL');
+  });
+
   it('starts workflow on authenticated submit and completes sequential multi-stage approval', async () => {
     const multiStageWf: FlowWorkflowDefinition = {
       id: 'wf_multi',

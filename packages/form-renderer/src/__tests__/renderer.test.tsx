@@ -160,7 +160,7 @@ it("renders grid columns and adds, edits, deletes stable rows", () => {
   tab("Line Items");
   expect(screen.getByRole("columnheader", { name: "Item" })).toBeTruthy();
   expect(screen.getByRole("columnheader", { name: "Qty" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "+ Add row" }));
+  fireEvent.click(screen.getByRole("button", { name: "+ Add Item" }));
   const rowId = change.mock.lastCall?.[0].details.line_items[0].id;
   fireEvent.change(screen.getByLabelText("Item"), {
     target: { value: "Generic resource" },
@@ -169,7 +169,8 @@ it("renders grid columns and adds, edits, deletes stable rows", () => {
     id: rowId,
     values: { item_name: "Generic resource" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Delete row 1" }));
+  fireEvent.click(screen.getByLabelText("Actions for row 1"));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   expect(change.mock.lastCall?.[0].details.line_items).toEqual([]);
 });
 it("honors grid add/edit/delete restrictions in UI", () => {
@@ -184,8 +185,8 @@ it("honors grid add/edit/delete restrictions in UI", () => {
   v.details.line_items = [{ id: "r1", values: { item_name: "Locked" } }];
   render(<FormRenderer schema={s} initialValue={v} />);
   tab("Line Items");
-  expect(screen.queryByRole("button", { name: "+ Add row" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Delete row 1" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "+ Add Item" })).toBeNull();
+  expect(screen.queryByLabelText("Actions for row 1")).toBeNull();
   expect((screen.getByLabelText("Item") as HTMLInputElement).disabled).toBe(
     true,
   );
@@ -236,7 +237,7 @@ it("read-only disables every field and removes all mutating actions", () => {
     expect((el as HTMLInputElement).disabled).toBe(true);
   expect(screen.queryByRole("button", { name: "Validate form" })).toBeNull();
   tab("Line Items");
-  expect(screen.queryByRole("button", { name: "+ Add row" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "+ Add Item" })).toBeNull();
   tab("Audit Notes");
   expect(screen.queryByRole("button", { name: "Add note" })).toBeNull();
   tab("Attachments");
@@ -474,6 +475,6 @@ it("treats object-prototype names as ordinary configured tab keys", () => {
   details(s).key = "__proto__";
   render(<FormRenderer schema={s} />);
   tab("Line Items");
-  fireEvent.click(screen.getByRole("button", { name: "+ Add row" }));
+  fireEvent.click(screen.getByRole("button", { name: "+ Add Item" }));
   expect(screen.getByLabelText("Item")).toBeTruthy();
 });

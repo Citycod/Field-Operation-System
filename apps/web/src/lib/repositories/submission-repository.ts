@@ -60,6 +60,7 @@ export interface PaginatedSubmissionsResult {
 }
 
 export interface SubmissionRepository {
+  nextDocumentNumber?(organizationId: string, prefix: string, digits: number): Promise<string>;
   createSubmission(params: {
     organizationId: string;
     formId: string;

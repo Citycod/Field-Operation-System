@@ -20,6 +20,14 @@ export interface HeaderSectionDefinition {
   order: number;
   width?: 'full' | 'half' | 'third' | 'quarter';
   fields: FieldDefinition[];
+  /** Optional compact card presentation; existing sections keep their current layout. */
+  presentation?: { kind: 'infoCard'; icon?: 'person' | 'delivery' | 'purchase' | 'document' };
+}
+
+export interface DocumentLayoutDefinition {
+  documentHeader?: { enabled: boolean; showLogo?: boolean; showDate?: boolean; showStatus?: boolean; priorityFieldKey?: string };
+  detailsHeading?: string;
+  actionBar?: boolean;
 }
 
 export interface HeaderDefinition {
@@ -77,6 +85,8 @@ export interface FormSchemaV1 {
   schemaVersion: 1;
   form: FormMetadata;
   header: HeaderDefinition;
+  /** Presentation only. Data still lives in header/tabs and the published version remains immutable. */
+  layout?: DocumentLayoutDefinition;
   tabs: FormTabUnion[];
   rules: RuleDefinition[];
   workflow: WorkflowDefinition | null;

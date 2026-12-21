@@ -8,6 +8,7 @@ export interface BaseTabDefinition {
   title: string;
   type: TabType;
   order: number;
+  icon?: 'items' | 'accounting' | 'vendor' | 'shipping' | 'justification' | 'approvals' | 'notes' | 'attachments';
 }
 
 export interface FormSectionDefinition {
@@ -45,6 +46,8 @@ export interface DetailsTabConfig {
   minRows?: number;
   maxRows?: number;
   columns: DetailsColumnDefinition[];
+  /** Existing calculated form fields bound to the displayed totals. */
+  totals?: { subtotalFieldKey: string; taxFieldKey?: string; grandTotalFieldKey: string; currencyFieldKey?: string };
 }
 
 export interface DetailsTabDefinition extends BaseTabDefinition {

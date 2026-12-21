@@ -110,7 +110,9 @@ export function initialValue(schema: FormSchemaV1): RendererValue {
     allFields(schema).map((f) => {
       const d = f.defaultValue;
       const value: FieldValue =
-        typeof d === "string" || typeof d === "number" || typeof d === "boolean"
+        typeof d === 'string' && /^\{\{currentUser\.(?:name|email|membershipId)\}\}$/.test(d)
+          ? ''
+          : typeof d === "string" || typeof d === "number" || typeof d === "boolean"
           ? d
           : f.type === "checkbox"
             ? false
@@ -308,6 +310,8 @@ export function validateValue(
 }
 export type RowAction =
   | { type: "add"; id: string }
+  | { type: "duplicate"; id: string; newId: string }
+  | { type: "move"; id: string; direction: -1 | 1 }
   | { type: "delete"; id: string }
   | { type: "edit"; id: string; key: string; value: FieldValue };
 /** Enforce local controls in the reducer as well as the UI; not server authorization. */
@@ -340,6 +344,22 @@ export function changeRows(
     return c.allowDelete === true && rows.length > (c.minRows ?? 0)
       ? rows.filter((r) => r.id !== action.id)
       : rows;
+  if (action.type === 'duplicate') {
+    if (c.allowAdd !== true || c.allowEdit !== true || rows.some(row => row.id === action.newId) || (c.maxRows !== undefined && rows.length >= c.maxRows)) return rows;
+    const index = rows.findIndex(row => row.id === action.id);
+    if (index < 0) return rows;
+    const copy = { id: action.newId, values: { ...rows[index].values } };
+    return [...rows.slice(0, index + 1), copy, ...rows.slice(index + 1)];
+  }
+  if (action.type === 'move') {
+    if (c.allowEdit !== true) return rows;
+    const index = rows.findIndex(row => row.id === action.id);
+    const target = index + action.direction;
+    if (index < 0 || target < 0 || target >= rows.length) return rows;
+    const next = [...rows];
+    [next[index], next[target]] = [next[target], next[index]];
+    return next;
+  }
   const column = c.columns.find((f) => f.key === action.key);
   if (
     c.allowEdit !== true ||

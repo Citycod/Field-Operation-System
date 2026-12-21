@@ -133,12 +133,12 @@ export function Sidebar({
       </div>
 
       {/* Tenant Context Selector */}
-      <div className="p-2.5 border-b border-slate-800 shrink-0">
+      <div data-tour="company" className="p-2.5 border-b border-slate-800 shrink-0">
         <TenantSwitcher />
       </div>
 
       {/* Fixed Navigation Links */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3 space-y-3.5">
+      <div role="region" aria-label="Navigation links" tabIndex={0} className="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3 space-y-3.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400">
         {NAV_ITEMS.map((section) => (
           <div key={section.category} className="space-y-0.5">
             <h2 className="px-3 pb-0.5 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
@@ -163,6 +163,7 @@ export function Sidebar({
               return (
                 <Link
                   key={item.label}
+                  data-tour={item.href === '/administration' ? 'staff' : item.href === '/forms' ? 'forms' : item.href === '/formulas' ? 'formulas' : item.href === '/payroll' ? 'payroll' : item.href === '/approvals' ? 'approvals' : item.href === '/submissions' ? 'submissions' : undefined}
                   href={item.href}
                   onClick={onNavigate}
                   className={`flex items-center px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${

@@ -37,6 +37,24 @@ export function validatePublishableSchema(
     if (tab.type === 'form') fields.push(...tab.sections.flatMap(section => section.fields));
     if (tab.type === 'details') fields.push(...tab.configuration.columns);
   }
+  const formFields = s.header.sections.flatMap(section => section.fields).concat(
+    s.tabs.flatMap(tab => tab.type === 'form' ? tab.sections.flatMap(section => section.fields) : []),
+  );
+  const formFieldByKey = new Map(formFields.map(field => [field.key, field]));
+  const priorityKey = s.layout?.documentHeader?.priorityFieldKey;
+  if (s.layout?.documentHeader?.enabled && s.settings.publicAccess?.enabled) fail('layout.documentHeader', 'PUBLIC_DOCUMENT_NUMBER_UNSUPPORTED', 'Document numbers require an authenticated form.');
+  if (s.layout?.documentHeader?.enabled && s.settings.referenceNumber?.enabled === false) fail('settings.referenceNumber.enabled', 'DOCUMENT_NUMBER_REQUIRED', 'Enable document numbering for the document header.');
+  if (s.layout?.documentHeader?.enabled && !/^[A-Z][A-Z0-9]{0,9}$/.test(s.settings.referenceNumber?.prefix ?? 'DOC')) fail('settings.referenceNumber.prefix', 'INVALID_DOCUMENT_PREFIX', 'Use 1–10 uppercase letters or digits, starting with a letter.');
+  if (priorityKey && !formFieldByKey.has(priorityKey)) fail('layout.documentHeader.priorityFieldKey', 'MISSING_LAYOUT_REFERENCE', 'Select an existing priority field.');
+  for (const [index, tab] of s.tabs.entries()) {
+    if (tab.type !== 'details' || !tab.configuration.totals) continue;
+    for (const key of ['subtotalFieldKey', 'taxFieldKey', 'grandTotalFieldKey'] as const) {
+      const ref = tab.configuration.totals[key];
+      if ((!ref && key !== 'taxFieldKey') || (ref && formFieldByKey.get(ref)?.type !== 'calculated')) fail(`tabs[${index}].configuration.totals.${key}`, 'MISSING_LAYOUT_REFERENCE', 'Select an existing calculated form field.');
+    }
+    const currency = tab.configuration.totals.currencyFieldKey;
+    if (currency && !formFieldByKey.has(currency)) fail(`tabs[${index}].configuration.totals.currencyFieldKey`, 'MISSING_LAYOUT_REFERENCE', 'Select an existing currency field.');
+  }
   const template = s.settings?.documentTemplate;
   if (template) {
     const formFields = fields.filter((field): field is FieldDefinition =>

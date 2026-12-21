@@ -35,6 +35,14 @@ export class SupabaseSubmissionRepository implements SubmissionRepository {
     return this.injectedClient ?? createClient();
   }
 
+  async nextDocumentNumber(organizationId: string, prefix: string, digits: number): Promise<string> {
+    const { data, error } = await (this.client() as any).rpc('next_form_document_number', {
+      p_organization_id: organizationId, p_prefix: prefix, p_digits: digits,
+    });
+    if (error || typeof data !== 'string') throw new Error(error?.message ?? 'Could not assign a document number.');
+    return data;
+  }
+
   async createSubmission(params: {
     organizationId: string;
     formId: string;

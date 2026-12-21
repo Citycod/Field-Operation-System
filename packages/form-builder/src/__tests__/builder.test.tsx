@@ -684,3 +684,13 @@ it("contains no business-specific labels or direct Supabase imports in builder c
   expect(source).not.toMatch(/Purchase Requisition|Visitor/);
   expect(source).not.toMatch(/@supabase/);
 });
+
+it('adds a reusable document header from the layout palette and exposes its properties', () => {
+  const onChange = vi.fn();
+  render(<FormBuilder initialSchema={blank()} createId={ids()} onChange={onChange} />);
+  fireEvent.click(screen.getByRole('button', { name: /Document header/ }));
+  expect(screen.getByLabelText('Document prefix')).toBeTruthy();
+  const latest = onChange.mock.calls.at(-1)?.[0] as FormSchemaV1;
+  expect(latest.layout?.documentHeader?.enabled).toBe(true);
+  expect(latest.settings.referenceNumber?.prefix).toBe('DOC');
+});

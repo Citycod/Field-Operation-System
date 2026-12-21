@@ -41,4 +41,15 @@ describe('private form uploads', () => {
         fields: { receipt: [{ uploadId: '00000000-0000-4000-8000-000000000001' }] }, fileKeys: ['receipt'] })).rejects.toThrow('FILE_REFERENCE_INVALID');
     }
   });
+  it('verifies multiple private Documents-tab uploads and refuses reused IDs', async () => {
+    maybeSingle.mockResolvedValue({ data: { storage_key: 'tenant/form/pending/file.pdf', size_bytes: pdf.length, mime_type: 'application/pdf' }, error: null });
+    const ids = ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'];
+    const fields: Record<string, unknown> = { '__documents:attachments': ids.map(uploadId => ({ uploadId, name: 'client-name.pdf' })) };
+    await verifyFormFileReferences({ organizationId: 'tenant', formId: 'form', userId: 'owner', fields,
+      fileKeys: ['__documents:attachments'], maxPerKey: { '__documents:attachments': 2 }, allowedExtensions: { '__documents:attachments': ['pdf'] } });
+    expect(fields['__documents:attachments']).toEqual(ids.map(uploadId => ({ uploadId, sizeBytes: pdf.length, mimeType: 'application/pdf' })));
+    await expect(verifyFormFileReferences({ organizationId: 'tenant', formId: 'form', userId: 'owner',
+      fields: { '__documents:attachments': [{ uploadId: ids[0] }, { uploadId: ids[0] }] },
+      fileKeys: ['__documents:attachments'], maxPerKey: { '__documents:attachments': 2 } })).rejects.toThrow('repeats an upload');
+  });
 });

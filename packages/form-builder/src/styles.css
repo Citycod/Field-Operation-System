@@ -2362,7 +2362,7 @@
 .fb-preview-modal-dialog {
   background: #ffffff;
   width: 100%;
-  max-width: 1200px;
+  max-width: 1440px;
   height: 92vh;
   border-radius: 8px;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
@@ -2409,7 +2409,7 @@
   font-weight: 700;
   padding: 2px 8px;
   border-radius: 9999px;
-  border: 1px solid #a7f3d0;
+  border: 1px solid #bfdbfe;
 }
 
 .fb-badge-preview-mode {
@@ -2487,7 +2487,7 @@
   width: 100%;
 }
 .fb-frame-desktop {
-  max-width: 1000px;
+  max-width: 1360px;
 }
 .fb-frame-tablet {
   max-width: 768px;
@@ -2506,7 +2506,7 @@
   background: #ffffff;
   border-radius: 8px;
   border: 1px solid #e2e8f0;
-  padding: 16px;
+  padding: 4px;
 }
 .fb-frame-mobile .fb-preview-renderer-container {
   border: none;
