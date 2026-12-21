@@ -3,16 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import Script from 'next/script';
-import { Montserrat } from 'next/font/google';
 import { useAuth } from '@/lib/auth/auth-context';
 import './navy-landing.css';
-
-const montserrat = Montserrat({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  display: 'swap',
-  variable: '--lp-font',
-});
 
 const SKIN_TONES = ['#f1c6a5', '#c68b63', '#8d5a3b', '#e3ad86', '#6b4128'];
 
@@ -819,7 +811,7 @@ export function NavyLandingPage() {
   const stepText = `${String(activeTab + 1).padStart(2, '0')} / ${String(CAPABILITIES.length).padStart(2, '0')}`;
 
   return (
-    <div ref={rootRef} className={`lp-navy ${montserrat.variable}`} id="top">
+    <div ref={rootRef} className="lp-navy" id="top">
       <Script
         src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"
         strategy="afterInteractive"
