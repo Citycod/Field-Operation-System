@@ -17,7 +17,7 @@ type Props = { organizationId: string; role: PlatformRole | null; disabled?: boo
 function availableSteps(key: Exclude<TourKey, 'welcome'>, role: PlatformRole | null): DriveStep[] {
   const step = (element: string, title: string, description: string): DriveStep => ({ element, popover: { title, description, side: element.includes('checklist') ? 'bottom' : 'right' } });
   if (key === 'formulas') return [
-    step('[data-tour="formula-list"]', 'Your formula library', 'Choose a formula or create a new one here.'),
+    step('[data-tour="formula-new"]', 'Create a formula', 'Start a new formula here.'),
     step('[data-tour="formula-editor"]', 'Build a calculation', 'Use an expression, or choose JavaScript or TypeScript.'),
     step('[data-tour="formula-code-button"]', 'Write code', 'Open the wide editor to test and save your code.'),
   ];
@@ -105,7 +105,10 @@ export function OnboardingGuide({ organizationId, role, disabled = false }: Prop
     const steps = candidates.filter(item => {
       if (!item.element) return true;
       const element = document.querySelector(item.element as string);
-      return !!element && element.getClientRects().length > 0;
+      if (!element || element.getClientRects().length === 0 || getComputedStyle(element).visibility === 'hidden') return false;
+      if (key === 'formulas' && (item.element === '[data-tour="formula-editor"]' || item.element === '[data-tour="formula-code-button"]') &&
+        !document.querySelector('[data-tour="formula-editor"][data-formula-selected="true"]')) return false;
+      return true;
     });
     if (!steps.length) return;
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;

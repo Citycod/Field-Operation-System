@@ -108,6 +108,7 @@ export async function POST(
       details?: Record<string, Array<{ id: string; values: Record<string, unknown> }>>;
       notes?: unknown[];
       documents?: unknown[];
+      draftId?: unknown;
     } | null = null;
 
     try {
@@ -150,6 +151,7 @@ export async function POST(
       userId,
       organizationId,
       formId: formId.trim(),
+      draftId: typeof body?.draftId === 'string' ? body.draftId : null,
       payload: {
         fields: body?.fields && typeof body.fields === "object" ? body.fields : {},
         details: body?.details,

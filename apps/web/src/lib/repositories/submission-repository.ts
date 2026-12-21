@@ -116,6 +116,8 @@ export interface SubmissionRepository {
     formId: string;
     formVersionId: string;
     referenceNumber?: string | null;
+    documentNumber?: { prefix: string; digits: number };
+    draftId?: string | null;
     status: string;
     dataJsonb: Record<string, unknown>;
     detailRows?: Array<{
@@ -131,6 +133,15 @@ export interface SubmissionRepository {
       assignedApproverId: string | null;
       assignedRoleKey: string | null;
     } | null;
+  }): Promise<FormSubmissionEntity>;
+
+  saveSubmissionDraft?(params: {
+    organizationId: string;
+    formId: string;
+    formVersionId: string;
+    draftId?: string | null;
+    dataJsonb: Record<string, unknown>;
+    detailRows: Array<{ tabId: string; rowOrder: number; dataJsonb: Record<string, unknown> }>;
   }): Promise<FormSubmissionEntity>;
 
   resubmitReturnedSubmission?(params: {

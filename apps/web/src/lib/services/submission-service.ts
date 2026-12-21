@@ -305,6 +305,7 @@ export class SubmissionService {
   private validateAndSanitizeDetails(
     schema: FormSchemaV1,
     rawDetails?: Record<string, Array<{ id?: string; values?: Record<string, unknown> }>>,
+    allowIncomplete = false,
   ): {
     errors: string[];
     detailRows: Array<{ tabId: string; rowOrder: number; dataJsonb: Record<string, unknown> }>;
@@ -322,7 +323,7 @@ export class SubmissionService {
       const rawRows = rawDetails?.[tab.key] ?? rawDetails?.[tab.id];
       const rows = Array.isArray(rawRows) ? rawRows : [];
 
-      if (tab.configuration.minRows !== undefined && rows.length < tab.configuration.minRows) {
+      if (!allowIncomplete && tab.configuration.minRows !== undefined && rows.length < tab.configuration.minRows) {
         errors.push(
           `"${tab.title || tab.key}" requires at least ${tab.configuration.minRows} row(s).`,
         );
@@ -355,7 +356,7 @@ export class SubmissionService {
           if (val !== undefined) {
             sanitizedRow[col.key] = val;
           }
-          if (col.required && (val === undefined || val === null || val === '')) {
+          if (!allowIncomplete && col.required && (val === undefined || val === null || val === '')) {
             errors.push(`"${col.label || col.key}" is required on row ${index + 1}.`);
             continue;
           }
@@ -610,6 +611,7 @@ export class SubmissionService {
     organizationId: string;
     formId: string;
     payload: SubmitFormPayload;
+    draftId?: string | null;
   }): Promise<SubmitAuthenticatedFormResult> {
     const membership = await this.checkMembership(params.userId, params.organizationId);
     const form = await this.formRepository.getFormById(params.formId, params.organizationId);
@@ -676,14 +678,13 @@ export class SubmissionService {
     await verifyFormFileReferences({ organizationId: params.organizationId, formId: form.id,
       userId: params.userId, fields: fileRefs, fileKeys: allFileKeys, maxPerKey, allowedExtensions, maxBytes });
 
-    const referenceNumber = schema.layout?.documentHeader?.enabled
-      ? await this.submissionRepository.nextDocumentNumber?.(
-        params.organizationId,
-        schema.settings.referenceNumber?.prefix ?? 'DOC',
-        schema.settings.referenceNumber?.sequenceLength ?? 6,
-      ) ?? null
-      : this.generateReferenceNumber(schema);
-    if (schema.layout?.documentHeader?.enabled && !referenceNumber) throw new Error('Document numbering is unavailable. Submission was not saved.');
+    const documentNumber = schema.layout?.documentHeader?.enabled ? {
+      prefix: schema.settings.referenceNumber?.prefix ?? 'DOC',
+      digits: schema.settings.referenceNumber?.sequenceLength ?? 6,
+    } : undefined;
+    const referenceNumber = documentNumber ? null : this.generateReferenceNumber(schema);
+    if ((documentNumber || params.draftId) && !this.submissionRepository.createAuthenticatedSubmission)
+      throw new Error('Atomic submission storage is unavailable. Submission was not saved.');
     const workflowPlan = planWorkflowStart({
       schema,
       fieldValues: sanitizedFields,
@@ -721,6 +722,8 @@ export class SubmissionService {
         formId: form.id,
         formVersionId: publishedVersion.id,
         referenceNumber,
+        documentNumber,
+        draftId: params.draftId,
         status: initialStatus,
         dataJsonb,
         detailRows,
@@ -765,6 +768,43 @@ export class SubmissionService {
       submission,
       approvalStarted: Boolean(workflowStart),
     };
+  }
+
+  async saveAuthenticatedDraft(params: { userId: string; organizationId: string; formId: string;
+    draftId?: string | null; payload: SubmitFormPayload }): Promise<FormSubmissionEntity> {
+    const membership = await this.checkMembership(params.userId, params.organizationId);
+    const form = await this.formRepository.getFormById(params.formId, params.organizationId);
+    if (!form || form.archived_at) throw new Error('Draft form is unavailable in this organization.');
+    const version = await this.formRepository.getPublishedVersion(form.id, params.organizationId);
+    if (!version) throw new Error('A published form version is required for a submission draft.');
+    const schema = version.schema_jsonb;
+    if (!(schema.permissions?.createRoles ?? ['super_admin', 'business_admin', 'manager', 'employee']).includes(membership.role_key))
+      throw new Error('Unauthorized: This role cannot create a submission draft.');
+    if (!this.submissionRepository.saveSubmissionDraft) throw new Error('Draft storage is unavailable.');
+    const fields = this.sanitizeFields(this.collectAllFields(schema), params.payload.fields ?? {});
+    const fieldErrors = this.validateSubmissionData(schema, fields, 'inputs');
+    const details = this.validateAndSanitizeDetails(schema, params.payload.details, true);
+    if (fieldErrors.length || details.errors.length)
+      throw new Error(`Draft validation failed: ${[...fieldErrors, ...details.errors].join('; ')}`);
+    const notes = Array.isArray(params.payload.notes) ? params.payload.notes.slice(0, 50)
+      .filter((note): note is { text: string } => !!note && typeof note === 'object' && typeof (note as { text?: unknown }).text === 'string')
+      .map(note => ({ text: note.text.slice(0, 2000) })).filter(note => note.text.trim()) : [];
+    const tabs = schema.tabs.filter(tab => tab.type === 'documents');
+    const documents = Array.isArray(params.payload.documents) ? params.payload.documents.map(raw => {
+      const item = raw as { tabKey?: unknown; uploadId?: unknown };
+      if (!item || typeof item.tabKey !== 'string' || typeof item.uploadId !== 'string' ||
+        !tabs.some(tab => tab.key === item.tabKey)) throw new Error('Invalid draft attachment reference.');
+      return { tabKey: item.tabKey, uploadId: item.uploadId, name: 'Attachment', size: 0, type: '' };
+    }) : [];
+    const fileKeys = this.collectAllFields(schema).filter(field => field.type === 'file').map(field => field.key);
+    const documentRefs = Object.fromEntries(tabs.map(tab => [`__documents:${tab.key}`,
+      documents.filter(item => item.tabKey === tab.key).map(item => ({ uploadId: item.uploadId }))]));
+    await verifyFormFileReferences({ organizationId: params.organizationId, formId: form.id,
+      userId: params.userId, fields: { ...fields, ...documentRefs },
+      fileKeys: [...fileKeys, ...Object.keys(documentRefs)] });
+    return this.submissionRepository.saveSubmissionDraft({ organizationId: params.organizationId,
+      formId: form.id, formVersionId: version.id, draftId: params.draftId,
+      dataJsonb: { fields, notes, documents }, detailRows: details.detailRows });
   }
 
   async resubmitSubmission(params: {

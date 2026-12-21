@@ -320,6 +320,7 @@ export function SubmissionDetailDrawer({
     Boolean(user?.id) &&
     (data?.submission.submitted_by === user?.id ||
       data?.submission.created_by === user?.id);
+  const isDraftRequester = data?.submission.status === 'draft' && data.submission.created_by === user?.id;
   const canWithdraw = Boolean(data?.submission) && ['submitted', 'pending_approval'].includes(data!.submission.status)
     && (data!.submission.submitted_by === user?.id || data!.submission.created_by === user?.id)
     && !approval?.decisions.length;
@@ -379,6 +380,10 @@ export function SubmissionDetailDrawer({
                   href={`/api/purchase-requisitions/${encodeURIComponent(data.submission.id)}/pdf?organizationId=${encodeURIComponent(organizationId)}`}>
                   Download requisition PDF
                 </a>}
+              {isDraftRequester && <a className="mt-1 ml-3 inline-block text-xs font-semibold text-blue-700 underline"
+                href={`/forms/${encodeURIComponent(data.form.id)}/fill?draftId=${encodeURIComponent(data.submission.id)}`}>
+                Reopen draft
+              </a>}
             </div>
 
             <div className="flex items-center gap-2 ml-4">

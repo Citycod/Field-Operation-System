@@ -199,11 +199,11 @@ export default function FormulaLibraryPage() {
     {notice && <p role="status" className="border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">{notice}</p>}
     <div className="grid gap-4 lg:grid-cols-[15rem_1fr]">
       <aside data-tour="formula-list" className="rounded border border-slate-200 bg-white p-3">
-        <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">Formulas</h2>{canAuthor && <button className={quietButton} type="button" onClick={() => void choose('')}>New</button>}</div>
-        <div className="mt-3 space-y-1">{formulas.map(formula => <button key={formula.id} type="button" onClick={() => void choose(formula.id)} className={`block w-full rounded px-2 py-2 text-left text-sm ${selected?.id === formula.id ? 'bg-blue-50 font-semibold text-blue-800' : 'hover:bg-slate-50'}`}>{formula.name}</button>)}</div>
+        <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">Formulas</h2>{canAuthor && <button data-tour="formula-new" className={quietButton} type="button" onClick={() => void choose('')}>New</button>}</div>
+        <div data-tour="formula-items" className="mt-3 space-y-1">{formulas.map(formula => <button key={formula.id} type="button" onClick={() => void choose(formula.id)} className={`block w-full rounded px-2 py-2 text-left text-sm ${selected?.id === formula.id ? 'bg-blue-50 font-semibold text-blue-800' : 'hover:bg-slate-50'}`}>{formula.name}</button>)}</div>
         {!formulas.length && !loading && <p className="mt-3 text-sm text-slate-500">No formulas yet.</p>}
       </aside>
-      <main data-tour="formula-editor" className="space-y-4 rounded border border-slate-200 bg-white p-4">
+      <main data-tour="formula-editor" data-formula-selected={selected ? 'true' : 'false'} className="space-y-4 rounded border border-slate-200 bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">{selected ? selected.name : 'New formula'}</h2><span className="rounded bg-slate-100 px-2 py-1 text-xs">{version ? `Version ${version.version_number} · ${version.status}${version.revoked_at ? ' · revoked' : ''}` : 'Draft'}</span></div>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-sm">Name<input className={fieldClass} value={editor.name} disabled={!editable} onChange={event => setEditor({ ...editor, name: event.target.value })} /></label>

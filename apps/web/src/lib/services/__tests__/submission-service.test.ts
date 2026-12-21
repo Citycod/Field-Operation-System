@@ -509,6 +509,74 @@ describe('Authenticated Submissions Service & Repository Suite', () => {
     formRepo.versions.set(formIncidentId, [verIncidentV1]);
   });
 
+  it('saves and edits an incomplete draft before submitting it', async () => {
+    const draftRepository: SubmissionRepository = {
+      createSubmission: submissionRepo.createSubmission.bind(submissionRepo),
+      getSubmissionById: submissionRepo.getSubmissionById.bind(submissionRepo),
+      getSubmissionDetailRows: submissionRepo.getSubmissionDetailRows.bind(submissionRepo),
+      listSubmissions: submissionRepo.listSubmissions.bind(submissionRepo),
+      async saveSubmissionDraft(params) {
+        if (params.draftId) {
+          const draft = await submissionRepo.getSubmissionById(params.draftId, params.organizationId);
+          if (!draft || draft.created_by !== adminUser || draft.status !== 'draft') throw new Error('Draft forbidden');
+          draft.data_jsonb = params.dataJsonb;
+          return draft;
+        }
+        return submissionRepo.createSubmission({ ...params, status: 'draft', referenceNumber: null,
+          createdBy: adminUser, submittedBy: null });
+      },
+      async createAuthenticatedSubmission(params) {
+        const created = await submissionRepo.createSubmission({ ...params, createdBy: adminUser, submittedBy: adminUser });
+        if (params.draftId) {
+          const draft = await submissionRepo.getSubmissionById(params.draftId, params.organizationId);
+          if (draft) draft.status = 'superseded';
+        }
+        return created;
+      },
+    };
+    const draftService = new SubmissionService(formRepo, draftRepository, membershipRepo);
+    const first = await draftService.saveAuthenticatedDraft({ userId: adminUser, organizationId: tenantA,
+      formId: formEquipmentId, payload: { fields: {} } });
+    expect(first.status).toBe('draft');
+    const edited = await draftService.saveAuthenticatedDraft({ userId: adminUser, organizationId: tenantA,
+      formId: formEquipmentId, draftId: first.id, payload: { fields: { equipment_name: 'TEST Generator', rating: 4 } } });
+    expect(edited.id).toBe(first.id);
+    const submitted = await draftService.submitAuthenticatedForm({ userId: adminUser, organizationId: tenantA,
+      formId: formEquipmentId, draftId: first.id, payload: { fields: { equipment_name: 'TEST Generator', rating: 4 } } });
+    expect(submitted.submission.status).not.toBe('draft');
+    expect((await submissionRepo.getSubmissionById(first.id, tenantA))?.status).toBe('superseded');
+  });
+
+  it('delegates parallel numbered submissions to the atomic repository path', async () => {
+    const version = formRepo.versions.get(formEquipmentId)!.find(item => item.status === 'published')!;
+    version.schema_jsonb = { ...version.schema_jsonb, layout: { documentHeader: { enabled: true } },
+      settings: { ...version.schema_jsonb.settings, referenceNumber: { enabled: true, prefix: 'PR', sequenceLength: 6 } } };
+    let sequence = 0;
+    const references = new Set<string>();
+    const atomicRepository: SubmissionRepository = {
+      createSubmission: submissionRepo.createSubmission.bind(submissionRepo),
+      getSubmissionById: submissionRepo.getSubmissionById.bind(submissionRepo),
+      getSubmissionDetailRows: submissionRepo.getSubmissionDetailRows.bind(submissionRepo),
+      listSubmissions: submissionRepo.listSubmissions.bind(submissionRepo),
+      async createAuthenticatedSubmission(params) {
+        expect(params.documentNumber).toEqual({ prefix: 'PR', digits: 6 });
+        const referenceNumber = `PR-2026-${String(++sequence).padStart(6, '0')}`;
+        const created = await submissionRepo.createSubmission({ ...params, referenceNumber,
+          createdBy: adminUser, submittedBy: adminUser });
+        references.add(created.reference_number!);
+        return created;
+      },
+    };
+    const numberedService = new SubmissionService(formRepo, atomicRepository, membershipRepo);
+    const results = await Promise.all(Array.from({ length: 8 }, () => numberedService.submitAuthenticatedForm({
+      userId: adminUser, organizationId: tenantA, formId: formEquipmentId,
+      payload: { fields: { equipment_name: 'TEST Generator', rating: 4 } },
+    })));
+    expect(references.size).toBe(8);
+    expect(results.map(result => result.submission.reference_number)).toEqual(
+      Array.from({ length: 8 }, (_, index) => `PR-2026-${String(index + 1).padStart(6, '0')}`));
+  });
+
   it('rejects metadata-only receipt submissions before persistence', async () => {
     const version = formRepo.versions.get(formEquipmentId)!.find(item => item.status === 'published')!;
     const schema = structuredClone(version.schema_jsonb);

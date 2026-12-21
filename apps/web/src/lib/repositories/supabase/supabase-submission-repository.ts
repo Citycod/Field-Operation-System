@@ -312,6 +312,8 @@ export class SupabaseSubmissionRepository implements SubmissionRepository {
     formId: string;
     formVersionId: string;
     referenceNumber?: string | null;
+    documentNumber?: { prefix: string; digits: number };
+    draftId?: string | null;
     status: string;
     dataJsonb: Record<string, unknown>;
     detailRows?: Array<{
@@ -336,7 +338,7 @@ export class SupabaseSubmissionRepository implements SubmissionRepository {
     }));
 
     const { data, error } = await (supabase as any).rpc(
-      'create_authenticated_submission',
+      params.documentNumber || params.draftId ? 'create_numbered_authenticated_submission' : 'create_authenticated_submission',
       {
         p_organization_id: params.organizationId,
         p_form_id: params.formId,
@@ -353,6 +355,11 @@ export class SupabaseSubmissionRepository implements SubmissionRepository {
           params.workflowStart?.assignedApproverId ?? null,
         p_first_assigned_role_key:
           params.workflowStart?.assignedRoleKey ?? null,
+        ...(params.documentNumber || params.draftId ? {
+          p_prefix: params.documentNumber?.prefix ?? null,
+          p_digits: params.documentNumber?.digits ?? 6,
+          p_draft_id: params.draftId ?? null,
+        } : {}),
       },
     );
 
@@ -370,6 +377,23 @@ export class SupabaseSubmissionRepository implements SubmissionRepository {
       throw new Error('Submission was created but could not be reloaded.');
     }
     return created;
+  }
+
+  async saveSubmissionDraft(params: {
+    organizationId: string; formId: string; formVersionId: string; draftId?: string | null;
+    dataJsonb: Record<string, unknown>;
+    detailRows: Array<{ tabId: string; rowOrder: number; dataJsonb: Record<string, unknown> }>;
+  }): Promise<FormSubmissionEntity> {
+    const { data, error } = await (this.client() as any).rpc('save_form_submission_draft', {
+      p_organization_id: params.organizationId, p_form_id: params.formId,
+      p_form_version_id: params.formVersionId, p_draft_id: params.draftId ?? null,
+      p_data_jsonb: params.dataJsonb,
+      p_detail_rows: params.detailRows.map(row => ({ tab_id: row.tabId, row_order: row.rowOrder, data_jsonb: row.dataJsonb })),
+    });
+    if (error || typeof data !== 'string') throw new Error(error?.message ?? 'Could not save draft.');
+    const saved = await this.getSubmissionById(data, params.organizationId);
+    if (!saved) throw new Error('Draft was saved but could not be reloaded.');
+    return saved;
   }
 
   async resubmitReturnedSubmission(params: {

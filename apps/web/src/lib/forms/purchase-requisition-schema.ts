@@ -49,9 +49,9 @@ export function buildPurchaseRequisitionSchema(key: string, approvalThreshold: s
     header: { columns: 3, sections: [
       { id: 'pr_requestor', key: 'requestor', title: 'Requestor information', order: 0, width: 'third', presentation: { kind: 'infoCard', icon: 'person' }, fields: [
         { ...field('requestor_name', 'Requestor', 'text', 0, true), defaultValue: '{{currentUser.name}}' },
-        field('department', 'Department', 'text', 1),
-        { ...field('employee_id', 'Employee ID', 'text', 2), defaultValue: '{{currentUser.membershipId}}' },
-        field('phone', 'Phone', 'text', 3),
+        { ...field('department', 'Department', 'text', 1), defaultValue: '{{currentUser.department}}' },
+        { ...field('employee_id', 'Employee ID', 'text', 2), defaultValue: '{{currentUser.employeeReference}}' },
+        { ...field('phone', 'Phone', 'text', 3), defaultValue: '{{currentUser.phone}}' },
         { ...field('email', 'Email', 'text', 4, true), defaultValue: '{{currentUser.email}}' },
       ] },
       { id: 'pr_delivery', key: 'delivery', title: 'Delivery information', order: 1, width: 'third', presentation: { kind: 'infoCard', icon: 'delivery' }, fields: [
