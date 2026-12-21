@@ -7,7 +7,7 @@ import type {
   DocumentsTabDefinition,
   OptionItem,
 } from "@field/form-engine";
-import { calculateGridTotals } from '@field/form-engine';
+import { calculateGridTotals, calculateDebitCreditTotals } from '@field/form-engine';
 import { formatDocumentMoney } from './document-layout';
 import type {
   RendererMode,
@@ -59,6 +59,7 @@ export function DetailsTab({
   };
   const columns = ordered(c.columns);
   const totals = c.totals ? calculateGridTotals(tab, rows, p.value.fields) : null;
+  const accountingTotals = calculateDebitCreditTotals(tab, rows);
   return (
     <section className="fr-details" aria-label={tab.title}>
       <div className="fr-section-heading">
@@ -91,7 +92,7 @@ export function DetailsTab({
               <tr>
                 <th scope="col">#</th>
                 {columns.map((col) => (
-                  <th key={col.id} scope="col">
+                  <th key={col.id} scope="col" className={['number', 'currency', 'calculated'].includes(col.type) ? 'fr-numeric-cell' : undefined}>
                     {col.label}
                     {col.required ? " *" : ""}
                   </th>
@@ -106,7 +107,7 @@ export function DetailsTab({
                 <tr key={row.id}>
                   <th scope="row">{i + 1}</th>
                   {columns.map((col) => (
-                    <td key={col.id}>
+                    <td key={col.id} className={['number', 'currency', 'calculated'].includes(col.type) ? 'fr-numeric-cell' : undefined}>
                       <FieldControl
                         decimalInputs={p.decimalInputs}
                         field={columnField(col)}
@@ -146,7 +147,14 @@ export function DetailsTab({
                 </tr>
               ))}
             </tbody>
+            {accountingTotals && !('error' in accountingTotals) && <tfoot><tr><th scope="row">Total</th>
+              {columns.map(column => <td key={column.id} className={['debit', 'credit'].includes(column.key) ? 'fr-numeric-cell' : undefined}>
+                {column.key === 'debit' ? formatDocumentMoney(accountingTotals.debit, currencyCode)
+                  : column.key === 'credit' ? formatDocumentMoney(accountingTotals.credit, currencyCode) : null}
+              </td>)}
+            </tr></tfoot>}
           </table>
+          {accountingTotals && 'error' in accountingTotals && <p role="alert" className="fr-error">{accountingTotals.error}</p>}
           {!rows.length && (
             <p className="fr-empty">
               No rows yet.

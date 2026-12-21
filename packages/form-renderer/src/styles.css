@@ -284,9 +284,12 @@
   width: 100%;
 }
 .fr-details {
+  --fr-accounting-accent: #1d4ed8;
   border: 1px solid var(--fr-border);
   border-radius: 3px;
 }
+.fr-details .fr-numeric-cell { text-align: right; font-variant-numeric: tabular-nums; }
+.fr-details tfoot { border-top: 2px solid var(--fr-accounting-accent); background: #eff6ff; font-weight: 700; }
 .fr-root table {
   width: 100%;
   border-collapse: collapse;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateSchemaCalculations } from '../rules/schema-calculations';
-import { calculateGridTotals } from '../rules/grid-totals';
+import { calculateGridTotals, calculateDebitCreditTotals } from '../rules/grid-totals';
 import { MINIMAL_VALID_SCHEMA } from '../fixtures/minimal-valid-schema';
 import type { FieldDefinition } from '../schema/fields';
 import type { DetailsTabDefinition } from '../schema/tabs';
@@ -32,5 +32,12 @@ describe('document grid totals', () => {
     expect(result.details.items.map(row => row.values.amount)).toEqual(['0.10', '0.20', '20.00', '1.00']);
     expect(result.fields).toMatchObject({ subtotal: '21.30', tax: '1.10', grand: '22.40' });
     expect(calculateGridTotals(tab, result.details.items, result.fields)).toEqual({ subtotal: '21.3', tax: '1.1', grandTotal: '22.4' });
+  });
+  it('sums accounting debit and credit lines without floating point', () => {
+    const tab: DetailsTabDefinition = { id: 'ledger', key: 'ledger', title: 'Journal lines', type: 'details', order: 0,
+      configuration: { columns: [{ id: 'debit', key: 'debit', label: 'Debit', type: 'currency', order: 0 },
+        { id: 'credit', key: 'credit', label: 'Credit', type: 'currency', order: 1 }] } };
+    expect(calculateDebitCreditTotals(tab, [{ values: { debit: '0.1', credit: '0.3' } },
+      { values: { debit: '0.2', credit: '' } }])).toEqual({ debit: '0.3', credit: '0.3' });
   });
 });

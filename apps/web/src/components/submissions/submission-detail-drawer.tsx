@@ -17,6 +17,8 @@ import {
 import { Badge, Button, LoadingState } from "@field/ui";
 import { FormRenderer, type LookupProvider, type RendererValue } from "@field/form-renderer";
 import { useCompanyPresentation } from '@/lib/forms/use-company-presentation';
+import type { RecordActivityEntry } from '@/lib/forms/record-activity';
+import { RecordActivityPanel, RecordStatusPath } from './record-view-parts';
 import type { OptionItem } from "@field/form-engine";
 import { useAuth } from "@/lib/auth/auth-context";
 import type { AuthenticatedSubmissionDetailResult } from "@/lib/services/submission-service";
@@ -41,6 +43,12 @@ export function SubmissionDetailDrawer({
   const [data, setData] = useState<AuthenticatedSubmissionDetailResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [activity, setActivity] = useState<RecordActivityEntry[]>([]);
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [activityError, setActivityError] = useState<string | null>(null);
+  const [activityNote, setActivityNote] = useState('');
+  const [savingActivity, setSavingActivity] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
 
   // Approval decision state
   const [comment, setComment] = useState("");
@@ -75,6 +83,17 @@ export function SubmissionDetailDrawer({
     }
   }, []);
 
+  const fetchActivity = useCallback(async (id: string, orgId: string) => {
+    setActivityLoading(true); setActivityError(null);
+    try {
+      const response = await fetch(`/api/submissions/${encodeURIComponent(id)}/activity?organizationId=${encodeURIComponent(orgId)}`, { cache: 'no-store' });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || 'Activity is unavailable.');
+      setActivity(body.entries ?? []);
+    } catch (reason) { setActivityError(reason instanceof Error ? reason.message : 'Activity is unavailable.'); }
+    finally { setActivityLoading(false); }
+  }, []);
+
   useEffect(() => {
     setComment("");
     setDecisionError(null);
@@ -84,15 +103,17 @@ export function SubmissionDetailDrawer({
 
     if (!submissionId || !organizationId) {
       setData(null);
+      setActivity([]);
       setError(null);
       return;
     }
 
     const controller = new AbortController();
     fetchDetail(submissionId, organizationId, controller.signal);
+    void fetchActivity(submissionId, organizationId);
 
     return () => controller.abort();
-  }, [submissionId, organizationId, fetchDetail]);
+  }, [submissionId, organizationId, fetchDetail, fetchActivity]);
 
   useEffect(() => {
     if (!submissionId) return;
@@ -180,6 +201,7 @@ export function SubmissionDetailDrawer({
       );
       if (submissionId) {
         await fetchDetail(submissionId, organizationId);
+        await fetchActivity(submissionId, organizationId);
       }
       onDecisionComplete?.();
     } catch (err) {
@@ -189,6 +211,31 @@ export function SubmissionDetailDrawer({
     } finally {
       setSubmittingDecision(null);
     }
+  };
+
+  const logActivityNote = async () => {
+    if (!submissionId || !activityNote.trim() || savingActivity) return;
+    setSavingActivity(true); setActivityError(null);
+    try {
+      const response = await fetch(`/api/submissions/${encodeURIComponent(submissionId)}/activity`, { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ organizationId, message: activityNote.trim() }) });
+      const body = await response.json(); if (!response.ok) throw new Error(body.error || 'Unable to save note.');
+      setActivityNote(''); await fetchActivity(submissionId, organizationId);
+    } catch (reason) { setActivityError(reason instanceof Error ? reason.message : 'Unable to save note.'); }
+    finally { setSavingActivity(false); }
+  };
+
+  const withdraw = async () => {
+    if (!submissionId || withdrawing || !window.confirm('Withdraw this submission before approval?')) return;
+    setWithdrawing(true); setDecisionError(null);
+    try {
+      const response = await fetch(`/api/submissions/${encodeURIComponent(submissionId)}/withdraw`, { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ organizationId }) });
+      const body = await response.json(); if (!response.ok) throw new Error(body.error || 'Unable to withdraw record.');
+      await Promise.all([fetchDetail(submissionId, organizationId), fetchActivity(submissionId, organizationId)]);
+      onDecisionComplete?.();
+    } catch (reason) { setDecisionError(reason instanceof Error ? reason.message : 'Unable to withdraw record.'); }
+    finally { setWithdrawing(false); }
   };
 
   const handleResubmit = async (values: RendererValue) => {
@@ -273,6 +320,9 @@ export function SubmissionDetailDrawer({
     Boolean(user?.id) &&
     (data?.submission.submitted_by === user?.id ||
       data?.submission.created_by === user?.id);
+  const canWithdraw = Boolean(data?.submission) && ['submitted', 'pending_approval'].includes(data!.submission.status)
+    && (data!.submission.submitted_by === user?.id || data!.submission.created_by === user?.id)
+    && !approval?.decisions.length;
 
   return (
     <div
@@ -289,7 +339,7 @@ export function SubmissionDetailDrawer({
       />
 
       <div className="fixed inset-y-0 right-0 flex max-w-full pl-10">
-        <div className="w-screen max-w-3xl bg-white shadow-2xl flex flex-col border-l border-slate-200">
+        <div className="w-screen max-w-6xl bg-white shadow-2xl flex flex-col border-l border-slate-200">
           {/* Header */}
           <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 bg-slate-50">
             <div className="min-w-0 flex-1">
@@ -323,6 +373,11 @@ export function SubmissionDetailDrawer({
                 <a className="mt-1 inline-block text-xs font-semibold text-blue-700 underline"
                   href={`/api/contracts/${encodeURIComponent(data.submission.id)}/pdf?organizationId=${encodeURIComponent(organizationId)}`}>
                   Download {data.submission.status === 'approved' ? 'approved contract PDF' : 'draft contract PDF'}
+                </a>}
+              {data?.formVersion.schema_jsonb.form.key.startsWith('purchase_requisition_') &&
+                <a className="mt-1 ml-3 inline-block text-xs font-semibold text-blue-700 underline"
+                  href={`/api/purchase-requisitions/${encodeURIComponent(data.submission.id)}/pdf?organizationId=${encodeURIComponent(organizationId)}`}>
+                  Download requisition PDF
                 </a>}
             </div>
 
@@ -386,8 +441,18 @@ export function SubmissionDetailDrawer({
             </div>
           )}
 
+          {data && <RecordStatusPath schema={data.formVersion.schema_jsonb} status={data.submission.status}
+            stageName={approval?.activeStage?.stage_name} />}
+          {canWithdraw && <div className="border-b border-slate-200 bg-white px-6 py-2">
+            <button type="button" disabled={withdrawing} onClick={() => void withdraw()}
+              className="rounded border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-800 disabled:opacity-50">{withdrawing ? 'Withdrawing…' : 'Withdraw before approval'}</button>
+          </div>}
+          {decisionError && <p role="alert" className="border-b border-red-200 bg-red-50 px-6 py-2 text-xs text-red-800">{decisionError}</p>}
+
           {/* Drawer Body */}
-          <div className="flex-1 overflow-y-auto p-6 space-y-5 bg-slate-50/50">
+          <div className="flex-1 overflow-y-auto bg-slate-50/50 p-4 lg:p-6">
+            <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_280px]">
+              <div className="min-w-0 space-y-5">
             {loading && !data && (
               <div className="py-20 text-center">
                 <LoadingState label="Loading submission data..." />
@@ -584,7 +649,9 @@ export function SubmissionDetailDrawer({
                     company={company}
                     document={{ number: data.submission.reference_number, date: data.submission.submitted_at ?? data.submission.created_at, status: data.submission.status,
                       approvalSteps: approval?.stages.map(stage => { const decision = approval.decisions.find(item => item.stage_instance_id === stage.id); return { name: stage.stage_name, actor: decision?.approver_id, decision: decision?.decision, actedAt: decision?.created_at }; }) }}
-                    actions={{ canEdit: isReturnedRequester, onEdit: () => setIsEditingReturned(true), canViewApprovals: Boolean(approval?.instances.length), onViewApprovals: () => document.getElementById('submission-approval-history')?.scrollIntoView({ behavior: 'smooth' }) }}
+                    actions={{ canEdit: isReturnedRequester, onEdit: () => setIsEditingReturned(true),
+                      canWithdraw, onWithdraw: () => void withdraw(), canViewApprovals: Boolean(approval?.instances.length),
+                      onViewApprovals: () => document.getElementById('submission-approval-history')?.scrollIntoView({ behavior: 'smooth' }) }}
                     onOpenFile={async uploadId => { const response = await fetch(`/api/files/${encodeURIComponent(uploadId)}`); const body = await response.json(); if (!response.ok) { setError(body.error ?? 'File unavailable.'); return; } window.open(body.url, '_blank', 'noopener,noreferrer'); }}
                     value={data.rendererValue as unknown as RendererValue}
                     lookupProvider={lookupProvider}
@@ -695,6 +762,10 @@ export function SubmissionDetailDrawer({
                 </div>
               </section>
             )}
+              </div>
+              {data && <RecordActivityPanel entries={activity} loading={activityLoading} note={activityNote}
+                onNoteChange={setActivityNote} onLogNote={() => void logActivityNote()} saving={savingActivity} error={activityError} />}
+            </div>
           </div>
         </div>
       </div>

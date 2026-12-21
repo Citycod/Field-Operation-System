@@ -28,3 +28,24 @@ export function calculateGridTotals(
     return { error: error instanceof Error ? error.message : 'Totals could not be calculated.' };
   }
 }
+
+/** Display totals for accounting-style detail rows using exact decimal addition. */
+export function calculateDebitCreditTotals(tab: DetailsTabDefinition, rows: readonly { values: Record<string, unknown> }[]):
+  { debit: string; credit: string } | { error: string } | null {
+  const debit = tab.configuration.columns.find(column => column.key === 'debit');
+  const credit = tab.configuration.columns.find(column => column.key === 'credit');
+  if (!debit || !credit) return null;
+  try {
+    const sum = (key: 'debit' | 'credit', required: boolean) => rows.reduce((total, row, index) => {
+      const value = row.values[key];
+      if (value === '' || value === null || value === undefined) {
+        if (required) throw new Error(`${key} is missing on row ${index + 1}.`);
+        return total;
+      }
+      const amount = new Decimal(String(value));
+      if (!amount.isFinite()) throw new Error(`${key} is invalid on row ${index + 1}.`);
+      return total.plus(amount);
+    }, new Decimal(0)).toString();
+    return { debit: sum('debit', !!debit.required), credit: sum('credit', !!credit.required) };
+  } catch (error) { return { error: error instanceof Error ? error.message : 'Totals are unavailable.' }; }
+}
